@@ -34,13 +34,13 @@ export const BRAND = {
   // Read from environment variable on server, safe placeholder fallback
   ownerEmail: process.env.OWNER_EMAIL || "owner@example.com",
   location: {
-    addressLine1: "Home Kitchen Studio, Garden Enclave",
-    city: "Coimbatore",
+    addressLine1: "Gudiyatham",
+    city: "Gudiyatham, Vellore District",
     state: "Tamil Nadu",
-    pinCode: "641001",
-    fullAddress: "Home Kitchen Studio, Garden Enclave, Coimbatore, Tamil Nadu (Exact pickup pin shared on confirmation)",
+    pinCode: "632602",
+    fullAddress: "Gudiyatham, Vellore District",
     openingHours: "Mon – Sat: 9:00 AM – 7:30 PM | Sun: Pre-orders only",
-    mapEmbedQuery: "Coimbatore,Tamil+Nadu",
+    mapEmbedQuery: "Gudiyatham,Vellore+District,Tamil+Nadu",
   },
   defaultWhatsappMessage:
     "Hi Magizhini Home Bakes, I'd like to know more about your healthy bakes and place an order.",

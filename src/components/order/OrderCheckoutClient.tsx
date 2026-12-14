@@ -712,7 +712,7 @@ export function OrderCheckoutClient() {
                     type="text"
                     inputMode="numeric"
                     maxLength={6}
-                    placeholder="641001"
+                    placeholder="632602"
                     autoComplete="postal-code"
                     {...register("address.pinCode")}
                     className="min-h-[46px] w-full rounded-xl border border-gold/40 bg-darker/80 px-3.5 py-2.5 text-base lg:text-sm text-cream placeholder:text-oat/50"

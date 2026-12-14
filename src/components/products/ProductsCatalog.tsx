@@ -306,8 +306,8 @@ export function ProductsCatalog({
 
       {/* Main Content */}
       <div className="lg:col-span-9 space-y-5">
-        {/* Top Search, Filter Trigger, Sort & Layout Bar (sticky below navbar on mobile/tablet) */}
-        <div className="sticky top-[68px] z-[var(--z-sticky-bar)] lg:static glass-surface flex flex-col gap-3 rounded-2xl p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        {/* Top Search, Filter Trigger, Sort & Layout Bar */}
+        <div className="glass-surface flex flex-col gap-3 rounded-2xl p-3.5 sm:p-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative flex-1">
             <Search
               className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gold-bright"
