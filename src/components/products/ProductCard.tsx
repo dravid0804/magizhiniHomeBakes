@@ -6,7 +6,17 @@ import Image from "next/image";
 import { motion } from "framer-motion";
 import { Minus, Plus, ShoppingBag, Star } from "lucide-react";
 import type { Product } from "@/types";
-import { BLUR_DATA_URL, cn, formatINR } from "@/lib/utils";
+import {
+  BLUR_DATA_URL,
+  calculateKgCost,
+  cn,
+  formatINR,
+  formatKgVariantLabel,
+  formatWeightKg,
+  getPricePerKg,
+  isPerKgProduct,
+  roundWeightKg,
+} from "@/lib/utils";
 import { useCart } from "@/context/CartContext";
 import { useToast } from "@/components/ui/Toast";
 
@@ -21,21 +31,47 @@ export function ProductCard({
 }) {
   const { addItem, openDrawer } = useCart();
   const { showToast } = useToast();
+  const perKg = isPerKgProduct(product);
+  const pricePerKg = getPricePerKg(product);
   const [qty, setQty] = useState(1);
+  const [weightKg, setWeightKg] = useState(0.5);
 
   const primaryImg =
     product.images?.[0]?.url || "/images/products/ragi-chocolate-jaggery-cake.webp";
   const secondaryImg = product.images?.[1]?.url;
 
   const hasVariants = Array.isArray(product.variants) && product.variants.length > 0;
-  const minPrice = hasVariants
-    ? Math.min(...product.variants.map((v) => v.price))
-    : product.price;
-  const defaultVariant = hasVariants ? product.variants[0] : null;
+  const minPrice = perKg
+    ? pricePerKg
+    : hasVariants
+      ? Math.min(...product.variants.map((v) => v.price))
+      : product.price;
+  const defaultVariant = !perKg && hasVariants ? product.variants[0] : null;
+  const kgCost = calculateKgCost(pricePerKg, weightKg);
 
   const handleAdd = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (perKg) {
+      addItem({
+        productId: product.id,
+        slug: product.slug,
+        name: product.name,
+        image: primaryImg,
+        variantLabel: formatKgVariantLabel(weightKg, pricePerKg),
+        unitPrice: kgCost,
+        quantity: 1,
+        pricingType: "per_kg",
+        weightKg,
+        pricePerKg,
+      });
+      showToast(
+        `Added ${formatWeightKg(weightKg)} × ${product.name} (${formatINR(kgCost)}) to your basket`
+      );
+      openDrawer();
+      return;
+    }
+
     addItem({
       productId: product.id,
       slug: product.slug,
@@ -163,41 +199,74 @@ export function ProductCard({
           <div className="flex items-baseline justify-between gap-1.5 flex-wrap">
             <div>
               <span className="hidden sm:inline text-xs text-oat">
-                {hasVariants && product.variants.length > 1 ? "Starting at " : ""}
+                {!perKg && hasVariants && product.variants.length > 1 ? "Starting at " : ""}
               </span>
               <span className="font-serif text-lg sm:text-2xl font-bold text-gold-bright">
                 {formatINR(minPrice)}
               </span>
+              {perKg && (
+                <span className="ml-1 text-xs font-medium text-oat">/ kg</span>
+              )}
             </div>
-            {defaultVariant && (
-              <span className="text-[11px] sm:text-xs text-oat truncate">
-                {defaultVariant.label}
+            {perKg ? (
+              <span className="text-[11px] sm:text-xs font-semibold text-cream/90 truncate">
+                {formatWeightKg(weightKg)} = {formatINR(kgCost)}
               </span>
+            ) : (
+              defaultVariant && (
+                <span className="text-[11px] sm:text-xs text-oat truncate">
+                  {defaultVariant.label}
+                </span>
+              )
             )}
           </div>
 
           <div className="flex flex-col min-[430px]:flex-row items-stretch min-[430px]:items-center gap-2">
-            <div className="inline-flex items-center justify-between rounded-full border border-gold/35 bg-darker/65">
-              <button
-                type="button"
-                onClick={() => setQty((q) => Math.max(1, q - 1))}
-                aria-label={`Decrease quantity for ${product.name}`}
-                className="inline-flex h-11 w-11 items-center justify-center text-cream hover:text-gold-bright active:scale-95 transition"
-              >
-                <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <span className="min-w-5 text-center text-xs font-bold tabular-nums">
-                {qty}
-              </span>
-              <button
-                type="button"
-                onClick={() => setQty((q) => Math.min(25, q + 1))}
-                aria-label={`Increase quantity for ${product.name}`}
-                className="inline-flex h-11 w-11 items-center justify-center text-cream hover:text-gold-bright active:scale-95 transition"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
+            {perKg ? (
+              <div className="inline-flex items-center justify-between rounded-full border border-gold/35 bg-darker/65">
+                <button
+                  type="button"
+                  onClick={() => setWeightKg((w) => roundWeightKg(Math.max(0.25, w - 0.25)))}
+                  aria-label={`Decrease weight for ${product.name}`}
+                  className="inline-flex h-11 w-10 sm:w-11 items-center justify-center text-cream hover:text-gold-bright active:scale-95 transition"
+                >
+                  <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <span className="min-w-12 px-1 text-center text-xs font-bold tabular-nums text-cream">
+                  {formatWeightKg(weightKg)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setWeightKg((w) => roundWeightKg(Math.min(25, w + 0.25)))}
+                  aria-label={`Increase weight for ${product.name}`}
+                  className="inline-flex h-11 w-10 sm:w-11 items-center justify-center text-cream hover:text-gold-bright active:scale-95 transition"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <div className="inline-flex items-center justify-between rounded-full border border-gold/35 bg-darker/65">
+                <button
+                  type="button"
+                  onClick={() => setQty((q) => Math.max(1, q - 1))}
+                  aria-label={`Decrease quantity for ${product.name}`}
+                  className="inline-flex h-11 w-11 items-center justify-center text-cream hover:text-gold-bright active:scale-95 transition"
+                >
+                  <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <span className="min-w-5 text-center text-xs font-bold tabular-nums">
+                  {qty}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setQty((q) => Math.min(25, q + 1))}
+                  aria-label={`Increase quantity for ${product.name}`}
+                  className="inline-flex h-11 w-11 items-center justify-center text-cream hover:text-gold-bright active:scale-95 transition"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
 
             <button
               type="button"

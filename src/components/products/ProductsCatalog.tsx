@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import type { Category, Product, TagFilter } from "@/types";
-import { cn, formatINR } from "@/lib/utils";
+import { cn, formatINR, getPricePerKg, isPerKgProduct } from "@/lib/utils";
 import { ProductCard } from "@/components/products/ProductCard";
 import { WheatSprig } from "@/components/ui/Ornaments";
 
@@ -41,7 +41,11 @@ export function ProductsCatalog({
 }) {
   const maxCatalogPrice = useMemo(() => {
     const prices = initialProducts.map((p) =>
-      p.variants?.length ? Math.min(...p.variants.map((v) => v.price)) : p.price
+      isPerKgProduct(p)
+        ? getPricePerKg(p)
+        : p.variants?.length
+          ? Math.min(...p.variants.map((v) => v.price))
+          : p.price
     );
     return Math.max(1000, ...prices);
   }, [initialProducts]);
@@ -91,7 +95,11 @@ export function ProductsCatalog({
     (maxPrice < maxCatalogPrice ? 1 : 0);
 
   const getStartingPrice = (p: Product) =>
-    p.variants?.length ? Math.min(...p.variants.map((v) => v.price)) : p.price;
+    isPerKgProduct(p)
+      ? getPricePerKg(p)
+      : p.variants?.length
+        ? Math.min(...p.variants.map((v) => v.price))
+        : p.price;
 
   const availableTags = useMemo(() => {
     if (tags && tags.length > 0) {

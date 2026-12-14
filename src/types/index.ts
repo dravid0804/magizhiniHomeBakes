@@ -24,6 +24,8 @@ export interface ProductVariant {
   weight?: string;
 }
 
+export type PricingType = "fixed" | "per_kg";
+
 export interface ProductImage {
   id: string;
   product_id: string;
@@ -39,6 +41,8 @@ export interface Product {
   short_description: string;
   description: string;
   price: number;
+  pricing_type?: PricingType;
+  price_per_kg?: number | null;
   variants: ProductVariant[];
   category_id: string;
   category?: Category;
@@ -66,7 +70,7 @@ export interface Product {
 }
 
 export interface CartItem {
-  key: string; // productId + variantLabel
+  key: string; // productId + variantLabel or productId + per_kg
   productId: string;
   slug: string;
   name: string;
@@ -74,6 +78,9 @@ export interface CartItem {
   variantLabel: string;
   unitPrice: number;
   quantity: number;
+  pricingType?: PricingType;
+  weightKg?: number;
+  pricePerKg?: number;
   notes?: string;
 }
 
@@ -93,6 +100,9 @@ export interface OrderItemPayload {
   unitPrice: number;
   quantity: number;
   lineTotal: number;
+  pricingType?: PricingType;
+  weightKg?: number;
+  pricePerKg?: number;
   notes?: string;
   image?: string;
 }

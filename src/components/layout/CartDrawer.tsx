@@ -7,7 +7,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Minus, Plus, ShoppingBasket, Trash2, X } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { useToast } from "@/components/ui/Toast";
-import { BLUR_DATA_URL, formatINR } from "@/lib/utils";
+import { BLUR_DATA_URL, formatINR, formatWeightKg, roundWeightKg } from "@/lib/utils";
 import { WheatSprig } from "@/components/ui/Ornaments";
 
 export function CartDrawer() {
@@ -17,6 +17,7 @@ export function CartDrawer() {
     isDrawerOpen,
     closeDrawer,
     updateQuantity,
+    updateWeightKg,
     removeItem,
     totalItems,
     subtotal,
@@ -162,34 +163,68 @@ export function CartDrawer() {
                         </div>
 
                         <div className="mt-2 flex items-center justify-between gap-2">
-                          <div className="inline-flex items-center rounded-full border border-gold/35 bg-darker/70">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (item.quantity <= 1) {
-                                  removeItem(item.key);
-                                  showToast(`Removed ${item.name} from your basket`, "info");
-                                } else {
-                                  updateQuantity(item.key, item.quantity - 1);
+                          {item.pricingType === "per_kg" &&
+                          typeof item.weightKg === "number" ? (
+                            <div className="inline-flex items-center rounded-full border border-gold/35 bg-darker/70">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (item.weightKg! <= 0.25) {
+                                    removeItem(item.key);
+                                    showToast(`Removed ${item.name} from your basket`, "info");
+                                  } else {
+                                    updateWeightKg(item.key, roundWeightKg(item.weightKg! - 0.25));
+                                  }
+                                }}
+                                aria-label={`Decrease weight of ${item.name}`}
+                                className="inline-flex h-11 w-11 items-center justify-center text-cream hover:text-gold-bright"
+                              >
+                                <Minus className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                              <span className="min-w-12 px-1 text-center text-sm font-semibold tabular-nums">
+                                {formatWeightKg(item.weightKg)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateWeightKg(item.key, roundWeightKg(item.weightKg! + 0.25))
                                 }
-                              }}
-                              aria-label={`Decrease quantity of ${item.name}`}
-                              className="inline-flex h-11 w-11 items-center justify-center text-cream hover:text-gold-bright"
-                            >
-                              <Minus className="h-4 w-4" aria-hidden="true" />
-                            </button>
-                            <span className="min-w-6 text-center text-sm font-semibold tabular-nums">
-                              {item.quantity}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => updateQuantity(item.key, item.quantity + 1)}
-                              aria-label={`Increase quantity of ${item.name}`}
-                              className="inline-flex h-11 w-11 items-center justify-center text-cream hover:text-gold-bright"
-                            >
-                              <Plus className="h-4 w-4" aria-hidden="true" />
-                            </button>
-                          </div>
+                                aria-label={`Increase weight of ${item.name}`}
+                                className="inline-flex h-11 w-11 items-center justify-center text-cream hover:text-gold-bright"
+                              >
+                                <Plus className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center rounded-full border border-gold/35 bg-darker/70">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (item.quantity <= 1) {
+                                    removeItem(item.key);
+                                    showToast(`Removed ${item.name} from your basket`, "info");
+                                  } else {
+                                    updateQuantity(item.key, item.quantity - 1);
+                                  }
+                                }}
+                                aria-label={`Decrease quantity of ${item.name}`}
+                                className="inline-flex h-11 w-11 items-center justify-center text-cream hover:text-gold-bright"
+                              >
+                                <Minus className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                              <span className="min-w-6 text-center text-sm font-semibold tabular-nums">
+                                {item.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => updateQuantity(item.key, item.quantity + 1)}
+                                aria-label={`Increase quantity of ${item.name}`}
+                                className="inline-flex h-11 w-11 items-center justify-center text-cream hover:text-gold-bright"
+                              >
+                                <Plus className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          )}
                           <span className="font-serif text-lg font-bold text-gold-bright">
                             {formatINR(item.unitPrice * item.quantity)}
                           </span>

@@ -24,6 +24,9 @@ export const orderItemSchema = z.object({
   unitPrice: z.number().positive(),
   quantity: z.number().int().min(1).max(50),
   lineTotal: z.number().positive(),
+  pricingType: z.enum(["fixed", "per_kg"]).optional(),
+  weightKg: z.number().min(0.1).max(50).optional(),
+  pricePerKg: z.number().positive().optional(),
   notes: z.string().max(300).optional(),
   image: z.string().optional(),
 });
@@ -89,6 +92,8 @@ export const productUpsertSchema = z.object({
   short_description: z.string().trim().min(5, "Short description is required").max(220),
   description: z.string().trim().min(10, "Full description is required").max(3000),
   price: z.number().positive("Price must be greater than 0"),
+  pricing_type: z.enum(["fixed", "per_kg"]).default("fixed"),
+  price_per_kg: z.number().nonnegative().max(100000).nullable().optional(),
   variants: z
     .array(
       z.object({
@@ -124,6 +129,14 @@ export const productUpsertSchema = z.object({
       })
     )
     .default([]),
+}).superRefine((val, ctx) => {
+  if (val.pricing_type === "per_kg" && (!val.price_per_kg || val.price_per_kg <= 0)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["price_per_kg"],
+      message: "Price per kg must be greater than ₹0 when sold by weight.",
+    });
+  }
 });
 
 export const categoryUpsertSchema = z.object({

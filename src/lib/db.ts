@@ -28,7 +28,13 @@ import {
   isSupabaseConfigured,
 } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { generateOrderCode, slugify } from "@/lib/utils";
+import {
+  PER_KG_VARIANT_MARKER,
+  generateOrderCode,
+  getPricePerKg,
+  isPerKgProduct,
+  slugify,
+} from "@/lib/utils";
 
 interface ProductCategoryLink {
   product_id: string;
@@ -140,11 +146,31 @@ function hydrateProducts(
         .filter((c): c is Category => Boolean(c));
       const primaryCat = cats[0] ?? catMap.get(p.category_id);
 
+      const rawVariants = Array.isArray(p.variants) ? p.variants : [];
+      const perKg = isPerKgProduct({
+        pricing_type: p.pricing_type,
+        price_per_kg: p.price_per_kg,
+        variants: rawVariants,
+      });
+      const resolvedPerKgRate = perKg
+        ? getPricePerKg({
+            pricing_type: p.pricing_type,
+            price_per_kg: p.price_per_kg,
+            price: Number(p.price),
+            variants: rawVariants,
+          })
+        : null;
+      const cleanVariants = rawVariants.filter(
+        (v) => v.weight !== PER_KG_VARIANT_MARKER
+      );
+
       return {
         ...p,
         price: Number(p.price),
+        pricing_type: perKg ? ("per_kg" as const) : ("fixed" as const),
+        price_per_kg: resolvedPerKgRate,
         rating_avg: Number(p.rating_avg || 5),
-        variants: Array.isArray(p.variants) ? p.variants : [],
+        variants: cleanVariants,
         tags: Array.isArray(p.tags) ? p.tags : [],
         is_published: p.is_published ?? true,
         is_archived: p.is_archived ?? false,
@@ -685,14 +711,22 @@ export async function upsertProductAdmin(
       sort_order: i,
     }));
 
+    const isPerKg = input.pricing_type === "per_kg" && Number(input.price_per_kg) > 0;
+    const effectivePricePerKg = isPerKg ? Number(input.price_per_kg) : null;
+    const effectiveBasePrice = isPerKg
+      ? effectivePricePerKg!
+      : input.price;
+
     const record: Product = {
       id: productId,
       slug: finalSlug,
       name: input.name,
       short_description: input.short_description,
       description: input.description,
-      price: input.price,
-      variants: input.variants,
+      price: effectiveBasePrice,
+      pricing_type: isPerKg ? "per_kg" : "fixed",
+      price_per_kg: effectivePricePerKg,
+      variants: input.variants.filter((v) => v.weight !== PER_KG_VARIANT_MARKER),
       category_id: primaryCategoryId,
       category_ids: categoryIds,
       tags: input.tags,
@@ -763,14 +797,21 @@ export async function upsertProductAdmin(
     )[0];
   }
 
+  const isPerKg = input.pricing_type === "per_kg" && Number(input.price_per_kg) > 0;
+  const effectivePricePerKg = isPerKg ? Number(input.price_per_kg) : null;
+  const cleanVariants = input.variants.filter(
+    (v) => v.weight !== PER_KG_VARIANT_MARKER
+  );
+  const effectiveBasePrice = isPerKg ? effectivePricePerKg! : input.price;
+
   const admin = createSupabaseAdminClient();
   const basePayload = {
     slug: slugify(input.slug || input.name),
     name: input.name,
     short_description: input.short_description,
     description: input.description,
-    price: input.price,
-    variants: input.variants,
+    price: effectiveBasePrice,
+    variants: cleanVariants,
     category_id: primaryCategoryId || null,
     tags: input.tags,
     ingredients: input.ingredients,
@@ -783,8 +824,20 @@ export async function upsertProductAdmin(
     is_available: input.is_available,
     is_placeholder_image: false,
   };
+  // Pre-004 fallback payload keeps per-kg rate inside variants marker if 004_kg_pricing.sql is not yet applied
+  const pre004Payload = isPerKg
+    ? {
+        ...basePayload,
+        variants: [
+          ...cleanVariants,
+          { label: "1 kg", price: effectivePricePerKg!, weight: PER_KG_VARIANT_MARKER },
+        ],
+      }
+    : basePayload;
   const payload = {
     ...basePayload,
+    pricing_type: isPerKg ? "per_kg" : "fixed",
+    price_per_kg: effectivePricePerKg,
     is_published: input.is_published ?? true,
     is_archived: input.is_archived ?? false,
     sort_order: input.sort_order ?? 0,
@@ -811,7 +864,7 @@ export async function upsertProductAdmin(
     if (error && /column .* does not exist|schema cache/i.test(error.message)) {
       ({ error } = await admin
         .from("products")
-        .update(basePayload)
+        .update(pre004Payload)
         .eq("id", productId));
     }
     if (error) throw new Error(error.message);
@@ -825,7 +878,7 @@ export async function upsertProductAdmin(
     if (error && /column .* does not exist|schema cache/i.test(error.message)) {
       ({ data, error } = await admin
         .from("products")
-        .insert(basePayload)
+        .insert(pre004Payload)
         .select("id")
         .single());
     }
@@ -929,6 +982,8 @@ export async function duplicateProductAdmin(id: string): Promise<Product> {
     short_description: source.short_description,
     description: source.description,
     price: source.price,
+    pricing_type: source.pricing_type ?? "fixed",
+    price_per_kg: source.price_per_kg ?? null,
     variants: source.variants,
     category_id: source.category_id,
     category_ids: source.category_ids ?? [source.category_id],

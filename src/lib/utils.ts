@@ -10,6 +10,56 @@ export function formatINR(amount: number): string {
   }).format(amount);
 }
 
+export const PER_KG_VARIANT_MARKER = "__per_kg__";
+
+export function isPerKgProduct(product: {
+  pricing_type?: "fixed" | "per_kg";
+  price_per_kg?: number | null;
+  variants?: Array<{ weight?: string; price: number }>;
+}): boolean {
+  if (product.pricing_type === "per_kg" && Number(product.price_per_kg) > 0) {
+    return true;
+  }
+  return Boolean(
+    Array.isArray(product.variants) &&
+      product.variants.some((v) => v.weight === PER_KG_VARIANT_MARKER && Number(v.price) > 0)
+  );
+}
+
+export function getPricePerKg(product: {
+  pricing_type?: "fixed" | "per_kg";
+  price_per_kg?: number | null;
+  price: number;
+  variants?: Array<{ weight?: string; price: number }>;
+}): number {
+  if (product.pricing_type === "per_kg" && Number(product.price_per_kg) > 0) {
+    return Number(product.price_per_kg);
+  }
+  const marked = Array.isArray(product.variants)
+    ? product.variants.find((v) => v.weight === PER_KG_VARIANT_MARKER && Number(v.price) > 0)
+    : undefined;
+  return marked ? Number(marked.price) : Number(product.price);
+}
+
+export function roundWeightKg(weight: number): number {
+  if (!Number.isFinite(weight)) return 0.5;
+  const clamped = Math.min(50, Math.max(0.1, weight));
+  return Math.round(clamped * 100) / 100;
+}
+
+export function calculateKgCost(pricePerKg: number, weightKg: number): number {
+  return Math.max(1, Math.round(Number(pricePerKg) * roundWeightKg(weightKg)));
+}
+
+export function formatWeightKg(weightKg: number): string {
+  const rounded = roundWeightKg(weightKg);
+  return `${Number(rounded.toFixed(2))} kg`;
+}
+
+export function formatKgVariantLabel(weightKg: number, pricePerKg: number): string {
+  return `${formatWeightKg(weightKg)} (${formatINR(pricePerKg)}/kg)`;
+}
+
 export function slugify(text: string): string {
   return text
     .toLowerCase()

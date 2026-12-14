@@ -28,7 +28,14 @@ import { useCart } from "@/context/CartContext";
 import { useUI } from "@/context/UIContext";
 import { useToast } from "@/components/ui/Toast";
 import { BRAND, buildWhatsAppUrl } from "@/config/brand";
-import { BLUR_DATA_URL, cn, formatINR, getTodayIsoDate } from "@/lib/utils";
+import {
+  BLUR_DATA_URL,
+  cn,
+  formatINR,
+  formatWeightKg,
+  getTodayIsoDate,
+  roundWeightKg,
+} from "@/lib/utils";
 import {
   orderCheckoutSchema,
   type OrderCheckoutInput,
@@ -52,8 +59,15 @@ const TIME_SLOTS = [
 ] as const;
 
 export function OrderCheckoutClient() {
-  const { items, updateQuantity, removeItem, subtotal, clearCart, hydrated } =
-    useCart();
+  const {
+    items,
+    updateQuantity,
+    updateWeightKg,
+    removeItem,
+    subtotal,
+    clearCart,
+    hydrated,
+  } = useCart();
   const { setStickyBarActive, keyboardOpen } = useUI();
   const { showToast } = useToast();
   const [serverError, setServerError] = useState<string | null>(null);
@@ -129,6 +143,9 @@ export function OrderCheckoutClient() {
         unitPrice: i.unitPrice,
         quantity: i.quantity,
         lineTotal: i.unitPrice * i.quantity,
+        pricingType: i.pricingType,
+        weightKg: i.weightKg,
+        pricePerKg: i.pricePerKg,
         notes: i.notes,
         image: i.image,
       })),
@@ -353,27 +370,59 @@ export function OrderCheckoutClient() {
               <p className="text-xs text-rose mt-0.5">{item.notes}</p>
             )}
             <div className="mt-2 flex items-center justify-between">
-              <div className="inline-flex items-center rounded-full border border-gold/30 bg-surface">
-                <button
-                  type="button"
-                  onClick={() => updateQuantity(item.key, item.quantity - 1)}
-                  aria-label={`Decrease ${item.name} quantity`}
-                  className="inline-flex h-10 w-10 items-center justify-center text-cream"
-                >
-                  <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-                <span className="px-2 text-xs font-bold tabular-nums">
-                  {item.quantity}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => updateQuantity(item.key, item.quantity + 1)}
-                  aria-label={`Increase ${item.name} quantity`}
-                  className="inline-flex h-10 w-10 items-center justify-center text-cream"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
+              {item.pricingType === "per_kg" && typeof item.weightKg === "number" ? (
+                <div className="inline-flex items-center rounded-full border border-gold/30 bg-surface">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (item.weightKg! <= 0.25) {
+                        removeItem(item.key);
+                      } else {
+                        updateWeightKg(item.key, roundWeightKg(item.weightKg! - 0.25));
+                      }
+                    }}
+                    aria-label={`Decrease ${item.name} weight`}
+                    className="inline-flex h-10 w-10 items-center justify-center text-cream"
+                  >
+                    <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <span className="px-2 text-xs font-bold tabular-nums">
+                    {formatWeightKg(item.weightKg)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateWeightKg(item.key, roundWeightKg(item.weightKg! + 0.25))
+                    }
+                    aria-label={`Increase ${item.name} weight`}
+                    className="inline-flex h-10 w-10 items-center justify-center text-cream"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <div className="inline-flex items-center rounded-full border border-gold/30 bg-surface">
+                  <button
+                    type="button"
+                    onClick={() => updateQuantity(item.key, item.quantity - 1)}
+                    aria-label={`Decrease ${item.name} quantity`}
+                    className="inline-flex h-10 w-10 items-center justify-center text-cream"
+                  >
+                    <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <span className="px-2 text-xs font-bold tabular-nums">
+                    {item.quantity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => updateQuantity(item.key, item.quantity + 1)}
+                    aria-label={`Increase ${item.name} quantity`}
+                    className="inline-flex h-10 w-10 items-center justify-center text-cream"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
               <span className="font-serif text-lg font-bold text-gold-bright">
                 {formatINR(item.unitPrice * item.quantity)}
               </span>

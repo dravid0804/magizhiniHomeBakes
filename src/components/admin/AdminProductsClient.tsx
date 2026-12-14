@@ -29,7 +29,7 @@ import {
   X,
 } from "lucide-react";
 import type { Category, Product, TagFilter } from "@/types";
-import { cn, formatINR, slugify } from "@/lib/utils";
+import { calculateKgCost, cn, formatINR, isPerKgProduct, slugify } from "@/lib/utils";
 import { useToast } from "@/components/ui/Toast";
 
 const ALLOWED_IMAGE_TYPES = new Set([
@@ -69,6 +69,8 @@ const productFormSchema = z.object({
     .min(10, "Full description must be at least 10 characters.")
     .max(3000),
   price: z.number().positive("Base price must be greater than ₹0."),
+  pricing_type: z.enum(["fixed", "per_kg"]),
+  price_per_kg: z.number().nonnegative().nullable().optional(),
   variants: z.array(
     z.object({
       label: z.string().trim().min(1, "Variant label is required."),
@@ -100,6 +102,14 @@ const productFormSchema = z.object({
       sort_order: z.number().int(),
     })
   ),
+}).superRefine((val, ctx) => {
+  if (val.pricing_type === "per_kg" && (!val.price_per_kg || val.price_per_kg <= 0)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["price_per_kg"],
+      message: "Enter a price per kg greater than ₹0.",
+    });
+  }
 });
 
 type ProductFormValues = z.infer<typeof productFormSchema>;
@@ -179,6 +189,8 @@ function productToFormValues(
       short_description: "",
       description: "",
       price: 250,
+      pricing_type: "fixed",
+      price_per_kg: 600,
       variants: [{ label: "250g Box", price: 250, weight: "250g" }],
       category_id: defaultCatId,
       category_ids: defaultCatId ? [defaultCatId] : [],
@@ -216,6 +228,11 @@ function productToFormValues(
     short_description: product.short_description,
     description: product.description,
     price: product.price,
+    pricing_type: isPerKgProduct(product) ? "per_kg" : "fixed",
+    price_per_kg:
+      product.price_per_kg && product.price_per_kg > 0
+        ? product.price_per_kg
+        : product.price,
     variants: product.variants ?? [],
     category_id: catIds[0] ?? product.category_id ?? "",
     category_ids: catIds,
@@ -574,8 +591,18 @@ export function AdminProductsClient({
           sort_order: i,
         }));
 
+        const effectiveBasePrice =
+          values.pricing_type === "per_kg" &&
+          values.price_per_kg &&
+          values.price_per_kg > 0
+            ? values.price_per_kg
+            : values.price;
+
         const payload = {
           ...values,
+          price: effectiveBasePrice,
+          price_per_kg:
+            values.pricing_type === "per_kg" ? values.price_per_kg ?? effectiveBasePrice : null,
           category_id: values.category_ids[0] || values.category_id,
           images: normalizedImages,
         };
@@ -1293,8 +1320,15 @@ export function AdminProductsClient({
                           {product.name}
                         </h2>
                         <span className="text-sm font-bold text-gold">
-                          {formatINR(product.price)}
+                          {isPerKgProduct(product)
+                            ? `${formatINR(product.price_per_kg || product.price)} / kg`
+                            : formatINR(product.price)}
                         </span>
+                        {isPerKgProduct(product) && (
+                          <span className="rounded-full bg-leaf/25 border border-leaf/45 px-2 py-0.5 text-[11px] font-semibold text-cream">
+                            By Weight (kg)
+                          </span>
+                        )}
                         {product.is_published === false && (
                           <span className="rounded-full bg-cocoa-dark border border-gold/40 px-2 py-0.5 text-[11px] font-semibold text-gold">
                             Draft
@@ -1685,27 +1719,116 @@ export function AdminProductsClient({
                 )}
               </div>
 
+              {/* Pricing Mode Toggle */}
+              <div className="rounded-2xl border border-gold/30 bg-cocoa-dark/45 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="block text-xs font-semibold uppercase tracking-wider text-gold">
+                      Pricing & Ordering Mode *
+                    </span>
+                    <p className="text-xs text-cream/65">
+                      Choose whether customers order preset packs or enter weight in kilograms (kg).
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-xl border border-gold/35 bg-cocoa-dark p-1">
+                    <button
+                      type="button"
+                      onClick={() => form.setValue("pricing_type", "fixed", { shouldDirty: true })}
+                      className={cn(
+                        "min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                        form.watch("pricing_type") !== "per_kg"
+                          ? "bg-gold text-ink shadow"
+                          : "text-cream/75 hover:text-cream"
+                      )}
+                    >
+                      Pack / Fixed Price
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        form.setValue("pricing_type", "per_kg", { shouldDirty: true });
+                        const curKg = Number(form.getValues("price_per_kg") || 0);
+                        if (curKg <= 0) {
+                          const base = Number(form.getValues("price") || 600);
+                          form.setValue("price_per_kg", base > 0 ? base : 600);
+                        }
+                      }}
+                      className={cn(
+                        "min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                        form.watch("pricing_type") === "per_kg"
+                          ? "bg-gold text-ink shadow"
+                          : "text-cream/75 hover:text-cream"
+                      )}
+                    >
+                      Sold by Weight (₹ / kg)
+                    </button>
+                  </div>
+                </div>
+
+                {form.watch("pricing_type") === "per_kg" && (
+                  <div className="rounded-xl border border-leaf/40 bg-leaf/15 p-3 text-xs text-cream/90 space-y-1">
+                    <p className="font-semibold text-gold-bright">
+                      Customer Auto-Calculation Preview ({formatINR(Number(form.watch("price_per_kg") || 0))} / kg):
+                    </p>
+                    <p className="text-cream/80">
+                      0.25 kg (250g): {formatINR(calculateKgCost(Number(form.watch("price_per_kg") || 0), 0.25))} •{" "}
+                      0.5 kg (500g): {formatINR(calculateKgCost(Number(form.watch("price_per_kg") || 0), 0.5))} •{" "}
+                      1 kg: {formatINR(calculateKgCost(Number(form.watch("price_per_kg") || 0), 1))} •{" "}
+                      1.5 kg: {formatINR(calculateKgCost(Number(form.watch("price_per_kg") || 0), 1.5))}
+                    </p>
+                  </div>
+                )}
+              </div>
+
               {/* Price & Sort Order */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-gold mb-1.5">
-                    Starting Price (₹) *
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    {...form.register("price", {
-                      setValueAs: (v) =>
-                        v === "" || v === null || v === undefined ? 0 : Number(v),
-                    })}
-                    className="min-h-[44px] w-full rounded-xl border border-gold/30 bg-cocoa-dark/70 px-3.5 text-base text-cream focus:border-gold focus:outline-none"
-                  />
-                  {form.formState.errors.price && (
-                    <p className="mt-1 text-xs text-rose">
-                      {form.formState.errors.price.message}
-                    </p>
-                  )}
-                </div>
+                {form.watch("pricing_type") === "per_kg" ? (
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-gold mb-1.5">
+                      Price per Kg (₹ / kg) *
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step="1"
+                      {...form.register("price_per_kg", {
+                        setValueAs: (v) =>
+                          v === "" || v === null || v === undefined ? 0 : Number(v),
+                        onChange: (e) => {
+                          const num = Number(e.target.value);
+                          if (num > 0) form.setValue("price", num);
+                        },
+                      })}
+                      placeholder="e.g. 800"
+                      className="min-h-[44px] w-full rounded-xl border border-gold/30 bg-cocoa-dark/70 px-3.5 text-base text-cream focus:border-gold focus:outline-none"
+                    />
+                    {form.formState.errors.price_per_kg && (
+                      <p className="mt-1 text-xs text-rose">
+                        {form.formState.errors.price_per_kg.message}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-gold mb-1.5">
+                      Starting Price (₹) *
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      {...form.register("price", {
+                        setValueAs: (v) =>
+                          v === "" || v === null || v === undefined ? 0 : Number(v),
+                      })}
+                      className="min-h-[44px] w-full rounded-xl border border-gold/30 bg-cocoa-dark/70 px-3.5 text-base text-cream focus:border-gold focus:outline-none"
+                    />
+                    {form.formState.errors.price && (
+                      <p className="mt-1 text-xs text-rose">
+                        {form.formState.errors.price.message}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-gold mb-1.5">
@@ -1738,7 +1861,16 @@ export function AdminProductsClient({
                 </div>
               </div>
 
-              {/* Variants */}
+              {/* Variants (shown for fixed-pack products; optional info for per-kg products) */}
+              {form.watch("pricing_type") === "per_kg" ? (
+                <div className="rounded-2xl border border-gold/25 bg-cocoa-dark/35 p-4 text-xs text-cream/75">
+                  Customers can freely choose presets (0.25 kg, 0.5 kg, 1 kg, 1.5 kg, 2 kg) or enter any custom kg weight, and the website automatically computes their price from your{" "}
+                  <strong className="text-gold-bright">
+                    {formatINR(Number(form.watch("price_per_kg") || 0))} / kg
+                  </strong>{" "}
+                  rate.
+                </div>
+              ) : (
               <div className="rounded-2xl border border-gold/25 bg-cocoa-dark/35 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-gold">
@@ -1810,6 +1942,7 @@ export function AdminProductsClient({
                   </div>
                 )}
               </div>
+              )}
 
               {/* Categories & Tags */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

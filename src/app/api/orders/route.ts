@@ -2,6 +2,13 @@ import { NextResponse } from "next/server";
 import { createOrder, getProducts } from "@/lib/db";
 import { sendOrderEmails } from "@/lib/email";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import {
+  calculateKgCost,
+  formatKgVariantLabel,
+  getPricePerKg,
+  isPerKgProduct,
+  roundWeightKg,
+} from "@/lib/utils";
 import { orderCheckoutSchema } from "@/lib/validation";
 
 export async function POST(request: Request) {
@@ -41,6 +48,23 @@ export async function POST(request: Request) {
 
     const verifiedItems = data.items.map((item) => {
       const product = catalogMap.get(item.productId);
+      if (product && isPerKgProduct(product)) {
+        const rate = getPricePerKg(product);
+        const weightKg = roundWeightKg(
+          typeof item.weightKg === "number" ? item.weightKg : 0.5
+        );
+        const verifiedUnitPrice = calculateKgCost(rate, weightKg);
+        return {
+          ...item,
+          pricingType: "per_kg" as const,
+          weightKg,
+          pricePerKg: rate,
+          variantLabel: formatKgVariantLabel(weightKg, rate),
+          unitPrice: verifiedUnitPrice,
+          lineTotal: verifiedUnitPrice * item.quantity,
+        };
+      }
+
       let verifiedUnitPrice = item.unitPrice;
       if (product) {
         const matchedVariant = product.variants?.find(

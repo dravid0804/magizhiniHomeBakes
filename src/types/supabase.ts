@@ -104,6 +104,8 @@ export interface Database {
           short_description: string;
           description: string;
           price: number;
+          pricing_type: "fixed" | "per_kg";
+          price_per_kg: number | null;
           variants: Json;
           category_id: string | null;
           tags: string[];
