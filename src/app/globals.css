@@ -33,7 +33,7 @@
   --z-fab: 44;
   --z-drawer: 50;
   --z-modal: 60;
-  --z-toast: 70;
+  --z-toast: 200;
 
   color-scheme: dark;
 }

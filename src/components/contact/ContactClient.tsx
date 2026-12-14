@@ -31,6 +31,10 @@ export function ContactClient() {
     },
   });
 
+  const onInvalid = () => {
+    showToast("Please fill in the highlighted contact fields before sending.", "error");
+  };
+
   const onSubmit = async (data: ContactValues) => {
     try {
       const res = await fetch("/api/contact", {
@@ -67,7 +71,7 @@ export function ContactClient() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+      <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate className="space-y-4">
         <div className="visually-hidden" aria-hidden="true">
           <input type="text" tabIndex={-1} {...register("website")} />
         </div>

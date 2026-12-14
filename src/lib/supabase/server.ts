@@ -1,5 +1,17 @@
 import { createServerClient } from "@supabase/ssr";
+import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+
+export function createSupabasePublicClient() {
+  const url = getNormalizedSupabaseUrl()!;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+  return createClient(url, anonKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+}
 
 export function getNormalizedSupabaseUrl(): string | undefined {
   const raw = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();

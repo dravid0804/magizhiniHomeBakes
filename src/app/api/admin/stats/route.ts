@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { getAdminSession } from "@/lib/admin-auth";
 import { getSiteStats, updateSiteStatsAdmin } from "@/lib/db";
 import type { SiteStats } from "@/types";
@@ -29,6 +29,7 @@ export async function PATCH(request: Request) {
       contact_note: body.contact_note || "",
       hide_empty_categories: Boolean(body.hide_empty_categories),
     });
+    revalidateTag("storefront", "max");
     revalidatePath("/");
     revalidatePath("/about");
     revalidatePath("/products");

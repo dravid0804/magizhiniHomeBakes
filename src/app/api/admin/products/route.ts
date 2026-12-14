@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { getAdminSession } from "@/lib/admin-auth";
 import {
   bulkUpdateProductsAdmin,
@@ -48,6 +48,7 @@ export async function POST(request: Request) {
       );
     }
     const saved = await upsertProductAdmin(parsed.data);
+    revalidateTag("storefront", "max");
     revalidatePath("/");
     revalidatePath("/products");
     revalidatePath(`/products/${saved.slug}`);
@@ -84,6 +85,7 @@ export async function PATCH(request: Request) {
 
     if (body.type === "duplicate" && body.id) {
       const duplicated = await duplicateProductAdmin(body.id);
+      revalidateTag("storefront", "max");
       revalidatePath("/");
       revalidatePath("/products");
       return NextResponse.json({ product: duplicated });
@@ -91,6 +93,7 @@ export async function PATCH(request: Request) {
 
     if (body.type === "reorder" && Array.isArray(body.orderedIds)) {
       await reorderProductsAdmin(body.orderedIds);
+      revalidateTag("storefront", "max");
       revalidatePath("/");
       revalidatePath("/products");
       return NextResponse.json({ reordered: true });
@@ -98,6 +101,7 @@ export async function PATCH(request: Request) {
 
     if (body.type === "bulk" && Array.isArray(body.ids) && body.action) {
       await bulkUpdateProductsAdmin(body.ids, body.action, body.categoryId);
+      revalidateTag("storefront", "max");
       revalidatePath("/");
       revalidatePath("/products");
       return NextResponse.json({ updated: true });
@@ -124,6 +128,7 @@ export async function DELETE(request: Request) {
   }
   try {
     await deleteProductAdmin(id);
+    revalidateTag("storefront", "max");
     revalidatePath("/");
     revalidatePath("/products");
     return NextResponse.json({ deleted: true });

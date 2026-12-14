@@ -5,28 +5,41 @@ import { Settings } from "lucide-react";
 import type { SiteStats } from "@/types";
 import { useToast } from "@/components/ui/Toast";
 
-export function AdminSettingsClient() {
+export function AdminSettingsClient({
+  initialStats,
+}: {
+  initialStats?: SiteStats;
+}) {
   const { showToast } = useToast();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialStats);
   const [saving, setSaving] = useState(false);
-  const [stats, setStats] = useState<SiteStats>({
-    happy_customers: 450,
-    orders_delivered: 1280,
-    flavours_created: 24,
-    years_baking: 5,
-    awards_note: "",
-    contact_note: "",
-    hide_empty_categories: false,
-  });
+  const [stats, setStats] = useState<SiteStats>(
+    initialStats ?? {
+      happy_customers: 450,
+      orders_delivered: 1280,
+      flavours_created: 24,
+      years_baking: 5,
+      awards_note: "",
+      contact_note: "",
+      hide_empty_categories: false,
+    }
+  );
 
   useEffect(() => {
+    if (initialStats) return;
+    let cancelled = false;
     fetch("/api/admin/stats")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { stats?: SiteStats } | null) => {
-        if (d?.stats) setStats(d.stats);
+        if (!cancelled && d?.stats) setStats(d.stats);
       })
-      .finally(() => setLoading(false));
-  }, []);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialStats]);
 
   const saveStats = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,6 +55,8 @@ export function AdminSettingsClient() {
       } else {
         showToast("Failed to save settings.", "error");
       }
+    } catch {
+      showToast("Network error while saving settings.", "error");
     } finally {
       setSaving(false);
     }

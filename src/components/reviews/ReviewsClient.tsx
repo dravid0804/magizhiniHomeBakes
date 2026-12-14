@@ -48,6 +48,10 @@ export function ReviewsClient({
 
   const currentRating = watch("rating");
 
+  const onInvalid = () => {
+    showToast("Please fill in your name and a short review before submitting.", "error");
+  };
+
   const onSubmit = async (data: ReviewFormValues) => {
     try {
       const res = await fetch("/api/reviews", {
@@ -168,7 +172,7 @@ export function ReviewsClient({
             </div>
           )}
 
-          <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+          <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate className="space-y-4">
             <div className="visually-hidden" aria-hidden="true">
               <input type="text" tabIndex={-1} {...register("website")} />
             </div>

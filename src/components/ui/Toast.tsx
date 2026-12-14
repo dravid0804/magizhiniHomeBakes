@@ -2,7 +2,8 @@
 
 import React, { createContext, useCallback, useContext, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { CheckCircle2, AlertCircle, X } from "lucide-react";
+import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 interface ToastItem {
   id: string;
@@ -25,7 +26,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3600);
+      }, 4500);
     },
     []
   );
@@ -50,12 +51,21 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               initial={{ opacity: 0, y: 18, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 10, scale: 0.96 }}
-              className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-gold-bright/50 bg-darker/95 px-4 py-3 text-sm text-cream shadow-xl glass-bar"
+              className={cn(
+                "pointer-events-auto flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm font-medium shadow-2xl glass-bar",
+                toast.tone === "error"
+                  ? "border-rose bg-rose-dark/95 text-white"
+                  : toast.tone === "info"
+                    ? "border-gold/60 bg-surface/95 text-cream"
+                    : "border-gold-bright/65 bg-darker/95 text-cream"
+              )}
             >
               {toast.tone === "error" ? (
-                <AlertCircle className="h-5 w-5 shrink-0 text-rose" aria-hidden="true" />
+                <AlertCircle className="h-5 w-5 shrink-0 text-white" aria-hidden="true" />
+              ) : toast.tone === "info" ? (
+                <Info className="h-5 w-5 shrink-0 text-gold-bright" aria-hidden="true" />
               ) : (
-                <CheckCircle2 className="h-5 w-5 shrink-0 text-gold-bright" aria-hidden="true" />
+                <CheckCircle2 className="h-5 w-5 shrink-0 text-leaf-badge" aria-hidden="true" />
               )}
               <span className="flex-1">{toast.message}</span>
               <button

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { getAdminSession } from "@/lib/admin-auth";
 import {
   addAdminReview,
@@ -41,6 +41,7 @@ export async function PATCH(request: Request) {
       );
     }
     const review = await updateReviewStatusAdmin(id, status);
+    revalidateTag("storefront", "max");
     revalidatePath("/");
     revalidatePath("/reviews");
     return NextResponse.json({ review });
@@ -70,6 +71,7 @@ export async function POST(request: Request) {
       comment,
       product_id: product_id || null,
     });
+    revalidateTag("storefront", "max");
     revalidatePath("/");
     revalidatePath("/reviews");
     return NextResponse.json({ review }, { status: 201 });

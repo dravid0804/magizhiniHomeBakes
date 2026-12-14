@@ -358,8 +358,8 @@ async function main() {
       await page.waitForSelector('text="Product Photos (3)"', { timeout: 15000 });
 
       await page.click('button[form="admin-product-form"]');
+      await page.locator("#admin-product-form").waitFor({ state: "hidden", timeout: 15000 });
       await page.waitForSelector('a:has-text("View on site")', { timeout: 10000 });
-      await page.click('button[aria-label="Close editor"]');
 
       // Get created product record & track uploaded image URLs
       const prodRes = await fetch(`${BASE_URL}/api/admin/products`, {

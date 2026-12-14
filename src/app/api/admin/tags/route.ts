@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { getAdminSession } from "@/lib/admin-auth";
 import { deleteTagAdmin, getTags, upsertTagAdmin } from "@/lib/db";
 import { tagUpsertSchema } from "@/lib/validation";
@@ -28,6 +28,7 @@ export async function POST(request: Request) {
       );
     }
     const tag = await upsertTagAdmin(parsed.data);
+    revalidateTag("storefront", "max");
     revalidatePath("/products");
     return NextResponse.json({ tag });
   } catch (err) {
@@ -50,6 +51,7 @@ export async function DELETE(request: Request) {
   }
   try {
     await deleteTagAdmin(id);
+    revalidateTag("storefront", "max");
     revalidatePath("/products");
     return NextResponse.json({ deleted: true });
   } catch (err) {

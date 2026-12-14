@@ -121,6 +121,7 @@ export function ProductDetailClient({
     });
 
     if (goToOrder) {
+      showToast(`Added ${qty} × ${product.name} (${activeVariant.label}) — heading to checkout`);
       router.push("/order");
       return;
     }

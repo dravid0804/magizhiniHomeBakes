@@ -6,10 +6,12 @@ import Image from "next/image";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Minus, Plus, ShoppingBasket, Trash2, X } from "lucide-react";
 import { useCart } from "@/context/CartContext";
+import { useToast } from "@/components/ui/Toast";
 import { BLUR_DATA_URL, formatINR } from "@/lib/utils";
 import { WheatSprig } from "@/components/ui/Ornaments";
 
 export function CartDrawer() {
+  const { showToast } = useToast();
   const {
     items,
     isDrawerOpen,
@@ -148,7 +150,10 @@ export function CartDrawer() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => removeItem(item.key)}
+                            onClick={() => {
+                              removeItem(item.key);
+                              showToast(`Removed ${item.name} from your basket`, "info");
+                            }}
                             aria-label={`Remove ${item.name}`}
                             className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-oat hover:text-rose transition"
                           >
@@ -160,7 +165,14 @@ export function CartDrawer() {
                           <div className="inline-flex items-center rounded-full border border-gold/35 bg-darker/70">
                             <button
                               type="button"
-                              onClick={() => updateQuantity(item.key, item.quantity - 1)}
+                              onClick={() => {
+                                if (item.quantity <= 1) {
+                                  removeItem(item.key);
+                                  showToast(`Removed ${item.name} from your basket`, "info");
+                                } else {
+                                  updateQuantity(item.key, item.quantity - 1);
+                                }
+                              }}
                               aria-label={`Decrease quantity of ${item.name}`}
                               className="inline-flex h-11 w-11 items-center justify-center text-cream hover:text-gold-bright"
                             >

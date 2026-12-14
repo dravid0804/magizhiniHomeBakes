@@ -102,6 +102,7 @@ export function OrderCheckoutClient() {
   const preferredSlot = watch("preferred_slot");
 
   const onInvalid = (fieldErrors: FieldErrors<OrderCheckoutInput>) => {
+    showToast("Please check the highlighted required order fields.", "error");
     const firstKey = Object.keys(fieldErrors)[0];
     let targetEl: HTMLElement | null = null;
     if (firstKey === "address" && fieldErrors.address) {
@@ -144,19 +145,22 @@ export function OrderCheckoutClient() {
         error?: string;
       };
       if (!res.ok || !json.order) {
-        setServerError(
+        const msg =
           json.error ||
-            "We could not submit your order right now. Your details are still safe—please retry."
-        );
+          "We could not submit your order right now. Your details are still safe—please retry.";
+        setServerError(msg);
+        showToast(msg, "error");
         return;
       }
       setSubmittedOrder(json.order);
       clearCart();
+      showToast(`Order ${json.order.order_code} submitted successfully!`);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch {
-      setServerError(
-        "Network error while submitting your order request. Please check your connection and retry."
-      );
+      const msg =
+        "Network error while submitting your order request. Please check your connection and retry.";
+      setServerError(msg);
+      showToast(msg, "error");
     }
   };
 

@@ -32,13 +32,13 @@ const FinalCtaSection = dynamicImport(() =>
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [featuredProducts, allProducts, reviews, stats] = await Promise.all([
-    getProducts({ featuredOnly: true }),
+  const [allProducts, reviews, stats] = await Promise.all([
     getProducts(),
     getApprovedReviews(),
     getSiteStats(),
   ]);
 
+  const featuredProducts = allProducts.filter((p) => p.is_featured);
   const featured =
     featuredProducts.length > 0 ? featuredProducts : allProducts.slice(0, 6);
 

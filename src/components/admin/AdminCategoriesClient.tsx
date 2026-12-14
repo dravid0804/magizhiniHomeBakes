@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
   Edit3,
   Eye,
   EyeOff,
@@ -47,13 +49,37 @@ const tagFormSchema = z.object({
 
 type TagFormValues = z.infer<typeof tagFormSchema>;
 
-export function AdminCategoriesClient() {
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 20000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export function AdminCategoriesClient({
+  initialCategories,
+  initialTags,
+  initialProducts,
+  initialStats,
+}: {
+  initialCategories?: Category[];
+  initialTags?: TagFilter[];
+  initialProducts?: Product[];
+  initialStats?: SiteStats;
+}) {
   const { showToast } = useToast();
-  const [loading, setLoading] = useState(true);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [tags, setTags] = useState<TagFilter[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [stats, setStats] = useState<SiteStats | null>(null);
+  const [loading, setLoading] = useState(!initialCategories);
+  const [categories, setCategories] = useState<Category[]>(initialCategories ?? []);
+  const [tags, setTags] = useState<TagFilter[]>(initialTags ?? []);
+  const [products, setProducts] = useState<Product[]>(initialProducts ?? []);
+  const [stats, setStats] = useState<SiteStats | null>(initialStats ?? null);
 
   // Reorder state
   const [dragCatId, setDragCatId] = useState<string | null>(null);
@@ -77,6 +103,12 @@ export function AdminCategoriesClient() {
   // Tag modal
   const [tagModalOpen, setTagModalOpen] = useState(false);
   const [tagSlugLocked, setTagSlugLocked] = useState(false);
+  const [catFormError, setCatFormError] = useState<string | null>(null);
+  const [tagFormError, setTagFormError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
 
   const catForm = useForm<CategoryFormValues>({
     resolver: zodResolver(categoryFormSchema),
@@ -102,12 +134,12 @@ export function AdminCategoriesClient() {
     },
   });
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [catRes, statsRes] = await Promise.all([
-        fetch("/api/admin/categories"),
-        fetch("/api/admin/stats"),
+        fetchWithTimeout("/api/admin/categories"),
+        fetchWithTimeout("/api/admin/stats"),
       ]);
       if (catRes.ok) {
         const d = (await catRes.json()) as {
@@ -123,14 +155,45 @@ export function AdminCategoriesClient() {
         const s = (await statsRes.json()) as { stats: SiteStats };
         setStats(s.stats);
       }
+    } catch {
+      showToast("Network error while refreshing categories.", "error");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (initialCategories) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [catRes, statsRes] = await Promise.all([
+          fetch("/api/admin/categories"),
+          fetch("/api/admin/stats"),
+        ]);
+        if (cancelled) return;
+        if (catRes.ok) {
+          const d = (await catRes.json()) as {
+            categories: Category[];
+            tags: TagFilter[];
+            products: Product[];
+          };
+          setCategories(d.categories || []);
+          setTags(d.tags || []);
+          setProducts(d.products || []);
+        }
+        if (statsRes.ok) {
+          const s = (await statsRes.json()) as { stats: SiteStats };
+          setStats(s.stats);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialCategories]);
 
   const productCountByCategory = useMemo(() => {
     const map = new Map<string, number>();
@@ -174,6 +237,7 @@ export function AdminCategoriesClient() {
       sort_order: categories.length,
     });
     setCatSlugLocked(false);
+    setCatFormError(null);
     setCatModalOpen(true);
   };
 
@@ -189,44 +253,84 @@ export function AdminCategoriesClient() {
       sort_order: cat.sort_order ?? 0,
     });
     setCatSlugLocked(true);
+    setCatFormError(null);
     setCatModalOpen(true);
   };
 
+  const onInvalidCategory = (errs: FieldErrors<CategoryFormValues>) => {
+    const msg =
+      errs.name?.message ||
+      errs.slug?.message ||
+      "Please check the category name and slug.";
+    setCatFormError(msg);
+    showToast(msg, "error");
+  };
+
   const onSaveCategory = catForm.handleSubmit(async (values) => {
-    const res = await fetch("/api/admin/categories", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(values),
-    });
-    if (!res.ok) {
-      const err = (await res.json().catch(() => ({}))) as { error?: string };
-      showToast(err.error || "Could not save category.", "error");
-      return;
+    setCatFormError(null);
+    try {
+      const res = await fetchWithTimeout("/api/admin/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        category?: Category;
+        error?: string;
+      };
+      if (!res.ok || !data.category) {
+        const msg = data.error || "Could not save category.";
+        setCatFormError(msg);
+        showToast(msg, "error");
+        return;
+      }
+      const saved = data.category;
+      setCategories((prev) => {
+        const exists = prev.some((c) => c.id === saved.id);
+        return exists
+          ? prev.map((c) => (c.id === saved.id ? saved : c))
+          : [...prev, saved];
+      });
+      setCatModalOpen(false);
+      setActionNotice({
+        tone: "success",
+        text: `Saved category "${saved.name}" successfully.`,
+      });
+      showToast(`Saved category "${saved.name}"`);
+      void loadData(true);
+    } catch {
+      const msg = "Network error while saving category.";
+      setCatFormError(msg);
+      showToast(msg, "error");
     }
-    showToast(`Saved category "${values.name}"`);
-    setCatModalOpen(false);
-    await loadData();
-  });
+  }, onInvalidCategory);
 
   const toggleCategoryVisibility = async (cat: Category) => {
-    const res = await fetch("/api/admin/categories", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...cat,
-        description: cat.description || "",
-        icon: cat.icon || "",
-        color: cat.color || "",
-        is_visible: cat.is_visible === false,
-      }),
-    });
-    if (res.ok) {
-      showToast(
-        cat.is_visible === false
-          ? `"${cat.name}" is now visible on site`
-          : `"${cat.name}" hidden from public filters`
-      );
-      await loadData();
+    try {
+      const res = await fetchWithTimeout("/api/admin/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...cat,
+          description: cat.description || "",
+          icon: cat.icon || "",
+          color: cat.color || "",
+          is_visible: cat.is_visible === false,
+        }),
+      });
+      if (res.ok) {
+        showToast(
+          cat.is_visible === false
+            ? `"${cat.name}" is now visible on site`
+            : `"${cat.name}" hidden from public filters`
+        );
+        await loadData(true);
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || "Could not update category visibility.", "error");
+      }
+    } catch {
+      showToast("Network error while updating category visibility.", "error");
     }
   };
 
@@ -259,7 +363,7 @@ export function AdminCategoriesClient() {
   const saveCategoryOrder = async () => {
     setSavingCatOrder(true);
     try {
-      const res = await fetch("/api/admin/categories", {
+      const res = await fetchWithTimeout("/api/admin/categories", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -269,8 +373,14 @@ export function AdminCategoriesClient() {
       });
       if (res.ok) {
         setCatOrderDirty(false);
+        setActionNotice({ tone: "success", text: "Category order saved." });
         showToast("Category order saved");
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || "Could not save category order.", "error");
       }
+    } catch {
+      showToast("Network error while saving category order.", "error");
     } finally {
       setSavingCatOrder(false);
     }
@@ -289,14 +399,19 @@ export function AdminCategoriesClient() {
       const url = `/api/admin/categories?id=${encodeURIComponent(deleteCatTarget.id)}${
         reassignTo ? `&reassignTo=${encodeURIComponent(reassignTo)}` : ""
       }`;
-      const res = await fetch(url, { method: "DELETE" });
+      const res = await fetchWithTimeout(url, { method: "DELETE" });
       if (res.ok) {
-        showToast(`Deleted category "${deleteCatTarget.name}"`);
+        const name = deleteCatTarget.name;
         setDeleteCatTarget(null);
-        await loadData();
+        setActionNotice({ tone: "success", text: `Deleted category "${name}".` });
+        showToast(`Deleted category "${name}"`);
+        await loadData(true);
       } else {
-        showToast("Could not delete category.", "error");
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || "Could not delete category.", "error");
       }
+    } catch {
+      showToast("Network error while deleting category.", "error");
     } finally {
       setDeletingCat(false);
     }
@@ -335,7 +450,7 @@ export function AdminCategoriesClient() {
     if (!assignCatTarget) return;
     setSavingAssignments(true);
     try {
-      const res = await fetch("/api/admin/categories", {
+      const res = await fetchWithTimeout("/api/admin/categories", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -345,12 +460,20 @@ export function AdminCategoriesClient() {
         }),
       });
       if (res.ok) {
-        showToast(`Updated products in "${assignCatTarget.name}"`);
+        const catName = assignCatTarget.name;
         setAssignCatTarget(null);
-        await loadData();
+        setActionNotice({
+          tone: "success",
+          text: `Updated product list in "${catName}".`,
+        });
+        showToast(`Updated products in "${catName}"`);
+        await loadData(true);
       } else {
-        showToast("Could not update category products.", "error");
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || "Could not update category products.", "error");
       }
+    } catch {
+      showToast("Network error while updating category products.", "error");
     } finally {
       setSavingAssignments(false);
     }
@@ -359,22 +482,28 @@ export function AdminCategoriesClient() {
   const toggleHideEmptyCategories = async () => {
     if (!stats) return;
     const nextVal = !stats.hide_empty_categories;
-    const res = await fetch("/api/admin/stats", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...stats,
-        hide_empty_categories: nextVal,
-      }),
-    });
-    if (res.ok) {
-      const { stats: updated } = (await res.json()) as { stats: SiteStats };
-      setStats(updated);
-      showToast(
-        nextVal
-          ? "Empty categories hidden from public filters"
-          : "All visible categories shown on public filters"
-      );
+    try {
+      const res = await fetchWithTimeout("/api/admin/stats", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...stats,
+          hide_empty_categories: nextVal,
+        }),
+      });
+      if (res.ok) {
+        const { stats: updated } = (await res.json()) as { stats: SiteStats };
+        setStats(updated);
+        showToast(
+          nextVal
+            ? "Empty categories hidden from public filters"
+            : "All visible categories shown on public filters"
+        );
+      } else {
+        showToast("Could not update filter setting.", "error");
+      }
+    } catch {
+      showToast("Network error while updating filter setting.", "error");
     }
   };
 
@@ -388,47 +517,95 @@ export function AdminCategoriesClient() {
       sort_order: tags.length,
     });
     setTagSlugLocked(false);
+    setTagFormError(null);
     setTagModalOpen(true);
   };
 
+  const onInvalidTag = (errs: FieldErrors<TagFormValues>) => {
+    const msg =
+      errs.name?.message ||
+      errs.slug?.message ||
+      "Please enter a valid tag name and slug.";
+    setTagFormError(msg);
+    showToast(msg, "error");
+  };
+
   const onSaveTag = tagForm.handleSubmit(async (values) => {
-    const res = await fetch("/api/admin/tags", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(values),
-    });
-    if (res.ok) {
-      showToast(`Saved tag filter "${values.name}"`);
-      setTagModalOpen(false);
-      await loadData();
-    } else {
-      showToast("Could not save tag.", "error");
+    setTagFormError(null);
+    try {
+      const res = await fetchWithTimeout("/api/admin/tags", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        tag?: TagFilter;
+        error?: string;
+      };
+      if (res.ok && data.tag) {
+        const savedTag = data.tag;
+        setTags((prev) => [...prev, savedTag]);
+        setTagModalOpen(false);
+        setActionNotice({
+          tone: "success",
+          text: `Saved tag filter "${savedTag.name}".`,
+        });
+        showToast(`Saved tag filter "${savedTag.name}"`);
+        void loadData(true);
+      } else {
+        const msg = data.error || "Could not save tag.";
+        setTagFormError(msg);
+        showToast(msg, "error");
+      }
+    } catch {
+      const msg = "Network error while saving tag.";
+      setTagFormError(msg);
+      showToast(msg, "error");
     }
-  });
+  }, onInvalidTag);
 
   const toggleTagVisibility = async (tag: TagFilter) => {
-    const res = await fetch("/api/admin/tags", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...tag,
-        color: tag.color || "",
-        is_visible: !tag.is_visible,
-      }),
-    });
-    if (res.ok) {
-      await loadData();
+    try {
+      const res = await fetchWithTimeout("/api/admin/tags", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...tag,
+          color: tag.color || "",
+          is_visible: !tag.is_visible,
+        }),
+      });
+      if (res.ok) {
+        showToast(
+          !tag.is_visible
+            ? `Tag "${tag.name}" shown in filters`
+            : `Tag "${tag.name}" hidden from filters`
+        );
+        await loadData(true);
+      } else {
+        showToast("Could not update tag visibility.", "error");
+      }
+    } catch {
+      showToast("Network error while updating tag.", "error");
     }
   };
 
   const deleteTag = async (tag: TagFilter) => {
     if (!window.confirm(`Delete tag filter "${tag.name}"?`)) return;
-    const res = await fetch(`/api/admin/tags?id=${encodeURIComponent(tag.id)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      showToast(`Deleted tag "${tag.name}"`);
-      await loadData();
+    try {
+      const res = await fetchWithTimeout(
+        `/api/admin/tags?id=${encodeURIComponent(tag.id)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        setActionNotice({ tone: "success", text: `Deleted tag "${tag.name}".` });
+        showToast(`Deleted tag "${tag.name}"`);
+        await loadData(true);
+      } else {
+        showToast("Could not delete tag.", "error");
+      }
+    } catch {
+      showToast("Network error while deleting tag.", "error");
     }
   };
 
@@ -473,6 +650,35 @@ export function AdminCategoriesClient() {
           </button>
         </div>
       </div>
+
+      {actionNotice && (
+        <div
+          role="status"
+          className={cn(
+            "flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm",
+            actionNotice.tone === "success"
+              ? "border-leaf-badge/70 bg-leaf/35 text-cream"
+              : "border-rose bg-rose-dark/60 text-white"
+          )}
+        >
+          <div className="flex items-center gap-2.5">
+            {actionNotice.tone === "success" ? (
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-gold-bright" />
+            ) : (
+              <AlertCircle className="h-5 w-5 shrink-0 text-white" />
+            )}
+            <span className="font-medium">{actionNotice.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionNotice(null)}
+            aria-label="Dismiss notice"
+            className="p-1 text-cream/70 hover:text-cream"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Empty-category visibility switch */}
       {stats && (
@@ -710,7 +916,16 @@ export function AdminCategoriesClient() {
               </button>
             </div>
 
-            <form onSubmit={onSaveCategory} className="space-y-4">
+            <form noValidate onSubmit={onSaveCategory} className="space-y-4">
+              {catFormError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-rose bg-rose-dark/90 p-3 text-xs font-medium text-white"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{catFormError}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gold mb-1">
                   Category Name *
@@ -1005,7 +1220,16 @@ export function AdminCategoriesClient() {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={onSaveTag} className="space-y-4">
+            <form noValidate onSubmit={onSaveTag} className="space-y-4">
+              {tagFormError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-rose bg-rose-dark/90 p-3 text-xs font-medium text-white"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{tagFormError}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gold mb-1">
                   Tag Name *
@@ -1015,6 +1239,11 @@ export function AdminCategoriesClient() {
                   placeholder="e.g. Gluten-free"
                   className="min-h-[44px] w-full rounded-xl border border-gold/30 bg-cocoa-dark/70 px-3.5 text-base text-cream"
                 />
+                {tagForm.formState.errors.name && (
+                  <p className="mt-1 text-xs text-rose">
+                    {tagForm.formState.errors.name.message}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gold mb-1">
@@ -1026,6 +1255,11 @@ export function AdminCategoriesClient() {
                   })}
                   className="min-h-[44px] w-full rounded-xl border border-gold/30 bg-cocoa-dark/70 px-3.5 text-base text-cream"
                 />
+                {tagForm.formState.errors.slug && (
+                  <p className="mt-1 text-xs text-rose">
+                    {tagForm.formState.errors.slug.message}
+                  </p>
+                )}
               </div>
               <label className="flex items-center gap-3 text-sm text-cream cursor-pointer">
                 <input

@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
+import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import type {
   Category,
   Order,
@@ -21,6 +23,7 @@ import {
   SEED_TAGS,
 } from "@/lib/seed-defaults";
 import {
+  createSupabasePublicClient,
   createSupabaseServerClient,
   isSupabaseConfigured,
 } from "@/lib/supabase/server";
@@ -197,9 +200,23 @@ export async function cleanupStorageImages(urls: string[]): Promise<void> {
   }
 }
 
-export async function getCategories(options?: {
+const fetchPublicCategoriesCached = unstable_cache(
+  async (): Promise<Category[]> => {
+    const client = createSupabasePublicClient();
+    const { data, error } = await client
+      .from("categories")
+      .select("*")
+      .order("sort_order", { ascending: true });
+    if (error || !data) return SEED_CATEGORIES;
+    return (data as Category[]).filter((c) => c.is_visible !== false);
+  },
+  ["public-categories"],
+  { revalidate: 300, tags: ["storefront"] }
+);
+
+export const getCategories = cache(async (options?: {
   includeHidden?: boolean;
-}): Promise<Category[]> {
+}): Promise<Category[]> => {
   const includeHidden = options?.includeHidden ?? false;
 
   if (!isSupabaseConfigured()) {
@@ -209,24 +226,37 @@ export async function getCategories(options?: {
       .sort((a, b) => a.sort_order - b.sort_order);
   }
 
-  const client = includeHidden
-    ? createSupabaseAdminClient()
-    : await createSupabaseServerClient();
-  const query = client
+  if (!includeHidden) {
+    return fetchPublicCategoriesCached();
+  }
+
+  const client = createSupabaseAdminClient();
+  const { data, error } = await client
     .from("categories")
     .select("*")
     .order("sort_order", { ascending: true });
 
-  const { data, error } = await query;
   if (error || !data) return SEED_CATEGORIES;
-  return (data as Category[]).filter((c) =>
-    includeHidden ? true : c.is_visible !== false
-  );
-}
+  return data as Category[];
+});
 
-export async function getTags(options?: {
+const fetchPublicTagsCached = unstable_cache(
+  async (): Promise<TagFilter[]> => {
+    const client = createSupabasePublicClient();
+    const { data, error } = await client
+      .from("tags")
+      .select("*")
+      .order("sort_order", { ascending: true });
+    if (error || !data) return SEED_TAGS;
+    return (data as TagFilter[]).filter((t) => t.is_visible !== false);
+  },
+  ["public-tags"],
+  { revalidate: 300, tags: ["storefront"] }
+);
+
+export const getTags = cache(async (options?: {
   includeHidden?: boolean;
-}): Promise<TagFilter[]> {
+}): Promise<TagFilter[]> => {
   const includeHidden = options?.includeHidden ?? false;
 
   if (!isSupabaseConfigured()) {
@@ -236,19 +266,50 @@ export async function getTags(options?: {
       .sort((a, b) => a.sort_order - b.sort_order);
   }
 
-  const client = includeHidden
-    ? createSupabaseAdminClient()
-    : await createSupabaseServerClient();
+  if (!includeHidden) {
+    return fetchPublicTagsCached();
+  }
+
+  const client = createSupabaseAdminClient();
   const { data, error } = await client
     .from("tags")
     .select("*")
     .order("sort_order", { ascending: true });
 
   if (error || !data) return SEED_TAGS;
-  return (data as TagFilter[]).filter((t) =>
-    includeHidden ? true : t.is_visible !== false
-  );
-}
+  return data as TagFilter[];
+});
+
+const fetchPublicProductsCached = unstable_cache(
+  async (): Promise<Product[]> => {
+    const client = createSupabasePublicClient();
+    const [
+      { data: products },
+      { data: categories },
+      { data: images },
+      linksRes,
+    ] = await Promise.all([
+      client.from("products").select("*").eq("is_available", true),
+      client.from("categories").select("*").order("sort_order"),
+      client.from("product_images").select("*").order("sort_order"),
+      client.from("product_categories").select("*").order("sort_order"),
+    ]);
+
+    if (!products) return [];
+    const hydrated = hydrateProducts(
+      products as Product[],
+      (categories as Category[]) ?? [],
+      (images as ProductImage[]) ?? [],
+      (linksRes.data as ProductCategoryLink[]) ?? []
+    );
+
+    return hydrated
+      .filter((p) => p.is_published !== false)
+      .filter((p) => !p.is_archived);
+  },
+  ["public-products"],
+  { revalidate: 300, tags: ["storefront"] }
+);
 
 export async function getProducts(options?: {
   includeUnavailable?: boolean;
@@ -277,10 +338,12 @@ export async function getProducts(options?: {
   }
 
   const useAdmin = includeUnavailable || includeUnpublished || includeArchived;
-  const client = useAdmin
-    ? createSupabaseAdminClient()
-    : await createSupabaseServerClient();
+  if (!useAdmin) {
+    const allPublic = await fetchPublicProductsCached();
+    return featuredOnly ? allPublic.filter((p) => p.is_featured) : allPublic;
+  }
 
+  const client = createSupabaseAdminClient();
   let query = client.from("products").select("*");
   if (!includeUnavailable) query = query.eq("is_available", true);
   if (featuredOnly) query = query.eq("is_featured", true);
@@ -338,7 +401,34 @@ export async function getRelatedProducts(
   return [...sameCategory, ...others].slice(0, limit);
 }
 
-export async function getApprovedReviews(): Promise<Review[]> {
+const fetchPublicApprovedReviewsCached = unstable_cache(
+  async (): Promise<Review[]> => {
+    const supabase = createSupabasePublicClient();
+    const [{ data: reviews }, { data: products }] = await Promise.all([
+      supabase
+        .from("reviews")
+        .select("*")
+        .eq("status", "approved")
+        .order("created_at", { ascending: false }),
+      supabase.from("products").select("id, name"),
+    ]);
+    if (!reviews) return SEED_REVIEWS;
+    const prodMap = new Map(
+      ((products as Array<{ id: string; name: string }>) ?? []).map((p) => [
+        p.id,
+        p.name,
+      ])
+    );
+    return (reviews as Review[]).map((r) => ({
+      ...r,
+      product_name: r.product_id ? prodMap.get(r.product_id) : undefined,
+    }));
+  },
+  ["public-reviews"],
+  { revalidate: 300, tags: ["storefront"] }
+);
+
+export const getApprovedReviews = cache(async (): Promise<Review[]> => {
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
     const prodMap = new Map(db.products.map((p) => [p.id, p.name]));
@@ -350,27 +440,8 @@ export async function getApprovedReviews(): Promise<Review[]> {
       }))
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
-  const supabase = await createSupabaseServerClient();
-  const [{ data: reviews }, { data: products }] = await Promise.all([
-    supabase
-      .from("reviews")
-      .select("*")
-      .eq("status", "approved")
-      .order("created_at", { ascending: false }),
-    supabase.from("products").select("id, name"),
-  ]);
-  if (!reviews) return SEED_REVIEWS;
-  const prodMap = new Map(
-    ((products as Array<{ id: string; name: string }>) ?? []).map((p) => [
-      p.id,
-      p.name,
-    ])
-  );
-  return (reviews as Review[]).map((r) => ({
-    ...r,
-    product_name: r.product_id ? prodMap.get(r.product_id) : undefined,
-  }));
-}
+  return fetchPublicApprovedReviewsCached();
+});
 
 export async function getAllReviews(): Promise<Review[]> {
   if (!isSupabaseConfigured()) {
@@ -400,36 +471,44 @@ export async function getAllReviews(): Promise<Review[]> {
   }));
 }
 
-export async function getSiteStats(): Promise<SiteStats> {
+const fetchPublicSiteStatsCached = unstable_cache(
+  async (): Promise<SiteStats> => {
+    const supabase = createSupabasePublicClient();
+    const { data } = await supabase.from("site_stats").select("key, value");
+    if (!data || data.length === 0) return SEED_STATS;
+    const map = new Map(
+      (data as Array<{ key: string; value: string }>).map((row) => [
+        row.key,
+        row.value,
+      ])
+    );
+    return {
+      happy_customers: Number(
+        map.get("happy_customers") ?? SEED_STATS.happy_customers
+      ),
+      orders_delivered: Number(
+        map.get("orders_delivered") ?? SEED_STATS.orders_delivered
+      ),
+      flavours_created: Number(
+        map.get("flavours_created") ?? SEED_STATS.flavours_created
+      ),
+      years_baking: Number(map.get("years_baking") ?? SEED_STATS.years_baking),
+      awards_note: map.get("awards_note") ?? SEED_STATS.awards_note,
+      contact_note: map.get("contact_note") ?? SEED_STATS.contact_note,
+      hide_empty_categories: map.get("hide_empty_categories") === "true",
+    };
+  },
+  ["public-stats"],
+  { revalidate: 300, tags: ["storefront"] }
+);
+
+export const getSiteStats = cache(async (): Promise<SiteStats> => {
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
     return db.site_stats;
   }
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.from("site_stats").select("key, value");
-  if (!data || data.length === 0) return SEED_STATS;
-  const map = new Map(
-    (data as Array<{ key: string; value: string }>).map((row) => [
-      row.key,
-      row.value,
-    ])
-  );
-  return {
-    happy_customers: Number(
-      map.get("happy_customers") ?? SEED_STATS.happy_customers
-    ),
-    orders_delivered: Number(
-      map.get("orders_delivered") ?? SEED_STATS.orders_delivered
-    ),
-    flavours_created: Number(
-      map.get("flavours_created") ?? SEED_STATS.flavours_created
-    ),
-    years_baking: Number(map.get("years_baking") ?? SEED_STATS.years_baking),
-    awards_note: map.get("awards_note") ?? SEED_STATS.awards_note,
-    contact_note: map.get("contact_note") ?? SEED_STATS.contact_note,
-    hide_empty_categories: map.get("hide_empty_categories") === "true",
-  };
-}
+  return fetchPublicSiteStatsCached();
+});
 
 export async function createOrder(
   payload: Omit<Order, "id" | "order_code" | "status" | "created_at">
@@ -685,7 +764,7 @@ export async function upsertProductAdmin(
   }
 
   const admin = createSupabaseAdminClient();
-  const payload = {
+  const basePayload = {
     slug: slugify(input.slug || input.name),
     name: input.name,
     short_description: input.short_description,
@@ -702,12 +781,15 @@ export async function upsertProductAdmin(
     customisation_notes: input.customisation_notes ?? "",
     is_featured: input.is_featured,
     is_available: input.is_available,
+    is_placeholder_image: false,
+  };
+  const payload = {
+    ...basePayload,
     is_published: input.is_published ?? true,
     is_archived: input.is_archived ?? false,
     sort_order: input.sort_order ?? 0,
     seo_title: input.seo_title ?? "",
     seo_description: input.seo_description ?? "",
-    is_placeholder_image: false,
   };
 
   let productId = input.id;
@@ -722,18 +804,31 @@ export async function upsertProductAdmin(
       .filter((u) => !nextUrls.has(u));
     await cleanupStorageImages(removed);
 
-    const { error } = await admin
+    let { error } = await admin
       .from("products")
       .update(payload)
       .eq("id", productId);
+    if (error && /column .* does not exist|schema cache/i.test(error.message)) {
+      ({ error } = await admin
+        .from("products")
+        .update(basePayload)
+        .eq("id", productId));
+    }
     if (error) throw new Error(error.message);
     await admin.from("product_images").delete().eq("product_id", productId);
   } else {
-    const { data, error } = await admin
+    let { data, error } = await admin
       .from("products")
       .insert(payload)
       .select("id")
       .single();
+    if (error && /column .* does not exist|schema cache/i.test(error.message)) {
+      ({ data, error } = await admin
+        .from("products")
+        .insert(basePayload)
+        .select("id")
+        .single());
+    }
     if (error || !data) throw new Error(error?.message || "Insert failed.");
     productId = data.id;
   }
@@ -750,12 +845,12 @@ export async function upsertProductAdmin(
     if (imgErr) throw new Error(imgErr.message);
   }
 
-  // Sync product_categories
-  await admin
+  // Sync product_categories (tolerate pre-003 databases where table does not exist yet)
+  const { error: delLinkErr } = await admin
     .from("product_categories")
     .delete()
     .eq("product_id", productId);
-  if (categoryIds.length > 0) {
+  if (!delLinkErr && categoryIds.length > 0) {
     await admin.from("product_categories").insert(
       categoryIds.map((cid, i) => ({
         product_id: productId,
@@ -765,17 +860,18 @@ export async function upsertProductAdmin(
     );
   }
 
-  // Sync any custom tags into tags table
+  // Sync any custom tags into tags table (ignore if pre-003 table missing)
   if (input.tags.length > 0) {
     for (const tagName of input.tags) {
       const tSlug = slugify(tagName);
       if (tSlug) {
-        await admin
+        const { error: tagErr } = await admin
           .from("tags")
           .upsert(
             { name: tagName, slug: tSlug, is_visible: true },
             { onConflict: "slug", ignoreDuplicates: true }
           );
+        if (tagErr && /does not exist|schema cache/i.test(tagErr.message)) break;
       }
     }
   }
@@ -995,10 +1091,13 @@ export async function upsertCategoryAdmin(input: {
   }
 
   const admin = createSupabaseAdminClient();
-  const payload = {
+  const baseCatPayload = {
     name: input.name,
     slug: slugify(input.slug || input.name),
     sort_order: input.sort_order,
+  };
+  const payload = {
+    ...baseCatPayload,
     description: input.description,
     icon: input.icon,
     color: input.color,
@@ -1006,20 +1105,35 @@ export async function upsertCategoryAdmin(input: {
   };
 
   if (input.id) {
-    const { data, error } = await admin
+    let { data, error } = await admin
       .from("categories")
       .update(payload)
       .eq("id", input.id)
       .select("*")
       .single();
+    if (error && /column .* does not exist|schema cache/i.test(error.message)) {
+      ({ data, error } = await admin
+        .from("categories")
+        .update(baseCatPayload)
+        .eq("id", input.id)
+        .select("*")
+        .single());
+    }
     if (error || !data) throw new Error(error?.message || "Failed to update category.");
     return data as Category;
   }
-  const { data, error } = await admin
+  let { data, error } = await admin
     .from("categories")
     .insert(payload)
     .select("*")
     .single();
+  if (error && /column .* does not exist|schema cache/i.test(error.message)) {
+    ({ data, error } = await admin
+      .from("categories")
+      .insert(baseCatPayload)
+      .select("*")
+      .single());
+  }
   if (error || !data) throw new Error(error?.message || "Failed to create category.");
   return data as Category;
 }

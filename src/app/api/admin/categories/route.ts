@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { getAdminSession } from "@/lib/admin-auth";
 import {
   deleteCategoryAdmin,
@@ -47,6 +47,7 @@ export async function POST(request: Request) {
       );
     }
     const category = await upsertCategoryAdmin(parsed.data);
+    revalidateTag("storefront", "max");
     revalidatePath("/");
     revalidatePath("/products");
     return NextResponse.json({ category });
@@ -73,6 +74,7 @@ export async function PATCH(request: Request) {
 
     if (body.type === "reorder" && Array.isArray(body.orderedIds)) {
       await reorderCategoriesAdmin(body.orderedIds);
+      revalidateTag("storefront", "max");
       revalidatePath("/");
       revalidatePath("/products");
       return NextResponse.json({ reordered: true });
@@ -84,6 +86,7 @@ export async function PATCH(request: Request) {
       Array.isArray(body.productIds)
     ) {
       await setCategoryProductsAdmin(body.categoryId, body.productIds);
+      revalidateTag("storefront", "max");
       revalidatePath("/");
       revalidatePath("/products");
       return NextResponse.json({ updated: true });
@@ -111,6 +114,7 @@ export async function DELETE(request: Request) {
   }
   try {
     await deleteCategoryAdmin(id, reassignTo);
+    revalidateTag("storefront", "max");
     revalidatePath("/");
     revalidatePath("/products");
     return NextResponse.json({ deleted: true });

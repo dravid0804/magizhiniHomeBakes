@@ -1,13 +1,15 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useForm, useFieldArray, Controller } from "react-hook-form";
+import { useForm, useFieldArray, Controller, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
+  AlertCircle,
   Archive,
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
   CheckSquare,
   Copy,
   Edit3,
@@ -37,6 +39,20 @@ const ALLOWED_IMAGE_TYPES = new Set([
   "image/avif",
 ]);
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 25000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 const productFormSchema = z.object({
   id: z.string().optional(),
@@ -226,12 +242,22 @@ function productToFormValues(
   };
 }
 
-export function AdminProductsClient() {
+export function AdminProductsClient({
+  initialProducts,
+  initialCategories,
+  initialTags,
+  initialOpenNew = false,
+}: {
+  initialProducts?: Product[];
+  initialCategories?: Category[];
+  initialTags?: TagFilter[];
+  initialOpenNew?: boolean;
+}) {
   const { showToast } = useToast();
-  const [loading, setLoading] = useState(true);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [tags, setTags] = useState<TagFilter[]>([]);
+  const [loading, setLoading] = useState(!initialProducts);
+  const [products, setProducts] = useState<Product[]>(initialProducts ?? []);
+  const [categories, setCategories] = useState<Category[]>(initialCategories ?? []);
+  const [tags, setTags] = useState<TagFilter[]>(initialTags ?? []);
 
   // Filters & search
   const [search, setSearch] = useState("");
@@ -246,7 +272,9 @@ export function AdminProductsClient() {
 
   // Selection & bulk actions
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [bulkCategoryId, setBulkCategoryId] = useState<string>("");
+  const [bulkCategoryId, setBulkCategoryId] = useState<string>(
+    initialCategories?.[0]?.id ?? ""
+  );
   const [bulkBusy, setBulkBusy] = useState(false);
 
   // Drag reorder
@@ -260,7 +288,7 @@ export function AdminProductsClient() {
   const [deleting, setDeleting] = useState(false);
 
   // Editor modal
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(Boolean(initialOpenNew));
   const [slugLocked, setSlugLocked] = useState(false);
   const [customTagInput, setCustomTagInput] = useState("");
   const [uploadingPct, setUploadingPct] = useState<number | null>(null);
@@ -269,11 +297,18 @@ export function AdminProductsClient() {
   const [removedSavedUrls, setRemovedSavedUrls] = useState<string[]>([]);
   const [dragImgIdx, setDragImgIdx] = useState<number | null>(null);
   const [savedProductSlug, setSavedProductSlug] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<{
+    tone: "success" | "error";
+    text: string;
+    slug?: string;
+  } | null>(null);
+  const [rowBusyId, setRowBusyId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
-    defaultValues: productToFormValues(null, []),
+    defaultValues: productToFormValues(null, initialCategories ?? []),
   });
 
   const {
@@ -289,33 +324,65 @@ export function AdminProductsClient() {
     move: moveImage,
   } = useFieldArray({ control: form.control, name: "images" });
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/admin/products");
-      if (!res.ok) {
-        showToast("Could not load products.", "error");
-        return;
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const res = await fetchWithTimeout("/api/admin/products");
+        if (!res.ok) {
+          showToast("Could not load products.", "error");
+          return;
+        }
+        const data = (await res.json()) as {
+          products: Product[];
+          categories: Category[];
+          tags: TagFilter[];
+        };
+        setProducts(data.products || []);
+        setCategories(data.categories || []);
+        setTags(data.tags || []);
+        if (data.categories?.[0]?.id) {
+          setBulkCategoryId((prev) => prev || data.categories[0].id);
+        }
+      } catch {
+        showToast("Network error while refreshing products.", "error");
+      } finally {
+        if (!silent) setLoading(false);
       }
-      const data = (await res.json()) as {
-        products: Product[];
-        categories: Category[];
-        tags: TagFilter[];
-      };
-      setProducts(data.products || []);
-      setCategories(data.categories || []);
-      setTags(data.tags || []);
-      if (data.categories?.[0]?.id) {
-        setBulkCategoryId((prev) => prev || data.categories[0].id);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [showToast]);
+    },
+    [showToast]
+  );
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (initialProducts) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/products");
+        if (!res.ok) {
+          if (!cancelled) showToast("Could not load products.", "error");
+          return;
+        }
+        const data = (await res.json()) as {
+          products: Product[];
+          categories: Category[];
+          tags: TagFilter[];
+        };
+        if (cancelled) return;
+        setProducts(data.products || []);
+        setCategories(data.categories || []);
+        setTags(data.tags || []);
+        if (data.categories?.[0]?.id) {
+          setBulkCategoryId((prev) => prev || data.categories[0].id);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialProducts, showToast]);
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, Category>();
@@ -372,6 +439,7 @@ export function AdminProductsClient() {
     form.reset(productToFormValues(null, categories));
     setSlugLocked(false);
     setUploadError(null);
+    setFormError(null);
     setNewlyUploadedUrls([]);
     setRemovedSavedUrls([]);
     setSavedProductSlug(null);
@@ -382,6 +450,7 @@ export function AdminProductsClient() {
     form.reset(productToFormValues(product, categories));
     setSlugLocked(true);
     setUploadError(null);
+    setFormError(null);
     setNewlyUploadedUrls([]);
     setRemovedSavedUrls([]);
     setSavedProductSlug(product.is_published !== false ? product.slug : null);
@@ -475,53 +544,122 @@ export function AdminProductsClient() {
     }
   };
 
-  const onSaveProduct = form.handleSubmit(async (values: ProductFormValues) => {
-    const normalizedImages = values.images.map((img, i) => ({
-      ...img,
-      alt: img.alt.trim() || values.name,
-      sort_order: i,
-    }));
-
-    const payload = {
-      ...values,
-      category_id: values.category_ids[0] || values.category_id,
-      images: normalizedImages,
-    };
-
-    const res = await fetch("/api/admin/products", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-
-    if (!res.ok) {
-      const errData = (await res.json().catch(() => ({}))) as { error?: string };
-      showToast(errData.error || "Could not save product.", "error");
-      return;
+  const onInvalidProduct = (fieldErrors: FieldErrors<ProductFormValues>) => {
+    const firstKey = Object.keys(fieldErrors)[0] as keyof ProductFormValues | undefined;
+    const rawErr = firstKey ? fieldErrors[firstKey] : undefined;
+    const msg =
+      (rawErr && "message" in rawErr && typeof rawErr.message === "string"
+        ? rawErr.message
+        : null) || "Please fill in all required highlighted product details.";
+    setFormError(msg);
+    showToast(msg, "error");
+    if (firstKey) {
+      const targetEl = document.querySelector<HTMLElement>(
+        `#admin-product-form [name="${String(firstKey)}"]`
+      );
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        targetEl.focus({ preventScroll: true });
+      }
     }
+  };
 
-    const { product } = (await res.json()) as { product: Product };
+  const handleSaveSubmit = form.handleSubmit(
+    async (values: ProductFormValues) => {
+      setFormError(null);
+      try {
+        const normalizedImages = values.images.map((img, i) => ({
+          ...img,
+          alt: img.alt.trim() || values.name,
+          sort_order: i,
+        }));
 
-    // Remove deleted saved images from storage now that DB write succeeded
-    for (const url of removedSavedUrls) {
-      await fetch("/api/admin/upload", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      }).catch(() => null);
-    }
+        const payload = {
+          ...values,
+          category_id: values.category_ids[0] || values.category_id,
+          images: normalizedImages,
+        };
 
-    setNewlyUploadedUrls([]);
-    setRemovedSavedUrls([]);
-    setSavedProductSlug(product.is_published !== false ? product.slug : null);
-    form.reset(productToFormValues(product, categories));
-    await loadData();
-    showToast(`Saved "${product.name}" — live on site`);
-  });
+        const res = await fetchWithTimeout("/api/admin/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        const data = (await res.json().catch(() => ({}))) as {
+          product?: Product;
+          error?: string;
+          issues?: Record<string, string[] | undefined>;
+        };
+
+        if (!res.ok || !data.product) {
+          const issueText = data.issues
+            ? Object.values(data.issues).flat().filter(Boolean).join(" ")
+            : "";
+          const errMsg =
+            [data.error, issueText].filter(Boolean).join(" — ") ||
+            `Could not save product (HTTP ${res.status}).`;
+          setFormError(errMsg);
+          showToast(errMsg, "error");
+          return;
+        }
+
+        const saved = data.product;
+
+        // Clean up removed saved images in background
+        if (removedSavedUrls.length > 0) {
+          await Promise.allSettled(
+            removedSavedUrls.map((url) =>
+              fetchWithTimeout("/api/admin/upload", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ url }),
+              })
+            )
+          );
+        }
+
+        setProducts((prev) => {
+          const exists = prev.some((p) => p.id === saved.id);
+          return exists
+            ? prev.map((p) => (p.id === saved.id ? saved : p))
+            : [saved, ...prev];
+        });
+
+        setNewlyUploadedUrls([]);
+        setRemovedSavedUrls([]);
+        setSavedProductSlug(saved.is_published !== false ? saved.slug : null);
+        form.reset(productToFormValues(saved, categories));
+        setEditorOpen(false);
+        setActionNotice({
+          tone: "success",
+          text: values.id
+            ? `Updated "${saved.name}" — changes are live.`
+            : `Added "${saved.name}" — now listed in your store.`,
+          slug: saved.is_published !== false ? saved.slug : undefined,
+        });
+        showToast(`Saved "${saved.name}" — live on site`);
+        void loadData(true);
+      } catch (err) {
+        const msg =
+          err instanceof DOMException && err.name === "AbortError"
+            ? "Request timed out while saving. Please try again."
+            : err instanceof Error
+              ? err.message
+              : "Network error while saving product.";
+        setFormError(msg);
+        showToast(msg, "error");
+      }
+    },
+    onInvalidProduct
+  );
 
   const handleAddCustomTag = async () => {
     const name = customTagInput.trim();
-    if (name.length < 2) return;
+    if (name.length < 2) {
+      showToast("Enter at least 2 characters for a custom tag.", "error");
+      return;
+    }
     const current = form.getValues("tags");
     if (!current.includes(name)) {
       form.setValue("tags", [...current, name], { shouldDirty: true });
@@ -554,64 +692,98 @@ export function AdminProductsClient() {
       toggleTag?: string;
     }
   ) => {
-    const nextTags = patch.toggleTag
-      ? product.tags.includes(patch.toggleTag)
-        ? product.tags.filter((t) => t !== patch.toggleTag)
-        : [...product.tags, patch.toggleTag]
-      : product.tags;
+    setRowBusyId(product.id);
+    try {
+      const nextTags = patch.toggleTag
+        ? product.tags.includes(patch.toggleTag)
+          ? product.tags.filter((t) => t !== patch.toggleTag)
+          : [...product.tags, patch.toggleTag]
+        : product.tags;
 
-    const payload = {
-      ...productToFormValues(product, categories),
-      is_available: patch.is_available ?? product.is_available,
-      is_featured: patch.is_featured ?? product.is_featured,
-      is_published: patch.is_published ?? product.is_published ?? true,
-      tags: nextTags,
-    };
+      const payload = {
+        ...productToFormValues(product, categories),
+        is_available: patch.is_available ?? product.is_available,
+        is_featured: patch.is_featured ?? product.is_featured,
+        is_published: patch.is_published ?? product.is_published ?? true,
+        tags: nextTags,
+      };
 
-    const res = await fetch("/api/admin/products", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+      const res = await fetchWithTimeout("/api/admin/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
 
-    if (res.ok) {
-      const { product: updated } = (await res.json()) as { product: Product };
-      setProducts((prev) =>
-        prev.map((item) => (item.id === updated.id ? updated : item))
-      );
-      showToast(`Updated "${updated.name}"`);
-    } else {
-      showToast("Quick update failed.", "error");
+      if (res.ok) {
+        const { product: updated } = (await res.json()) as { product: Product };
+        setProducts((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item))
+        );
+        showToast(`Updated "${updated.name}"`);
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || "Quick update failed.", "error");
+      }
+    } catch {
+      showToast("Network error while updating product.", "error");
+    } finally {
+      setRowBusyId(null);
     }
   };
 
   const handleDuplicate = async (product: Product) => {
-    const res = await fetch("/api/admin/products", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "duplicate", id: product.id }),
-    });
-    if (res.ok) {
-      await loadData();
-      showToast(`Duplicated "${product.name}" (saved as Draft)`);
-    } else {
-      showToast("Could not duplicate product.", "error");
+    setRowBusyId(product.id);
+    try {
+      const res = await fetchWithTimeout("/api/admin/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "duplicate", id: product.id }),
+      });
+      if (res.ok) {
+        await loadData(true);
+        setActionNotice({
+          tone: "success",
+          text: `Duplicated "${product.name}" (saved as Draft).`,
+        });
+        showToast(`Duplicated "${product.name}" (saved as Draft)`);
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || "Could not duplicate product.", "error");
+      }
+    } catch {
+      showToast("Network error while duplicating product.", "error");
+    } finally {
+      setRowBusyId(null);
     }
   };
 
   const handleArchiveSingle = async (product: Product) => {
-    const res = await fetch("/api/admin/products", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "bulk",
-        ids: [product.id],
-        action: "archive",
-      }),
-    });
-    if (res.ok) {
-      await loadData();
-      showToast(`Archived "${product.name}"`);
+    setRowBusyId(product.id);
+    try {
+      const res = await fetchWithTimeout("/api/admin/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "bulk",
+          ids: [product.id],
+          action: "archive",
+        }),
+      });
+      if (res.ok) {
+        await loadData(true);
+        setActionNotice({
+          tone: "success",
+          text: `Archived "${product.name}".`,
+        });
+        showToast(`Archived "${product.name}"`);
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || "Could not archive product.", "error");
+      }
+    } catch {
+      showToast("Network error while archiving product.", "error");
+    } finally {
+      setRowBusyId(null);
     }
   };
 
@@ -619,17 +791,28 @@ export function AdminProductsClient() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/admin/products?id=${encodeURIComponent(deleteTarget.id)}`, {
-        method: "DELETE",
-      });
+      const res = await fetchWithTimeout(
+        `/api/admin/products?id=${encodeURIComponent(deleteTarget.id)}`,
+        { method: "DELETE" }
+      );
       if (res.ok) {
-        showToast(`Deleted "${deleteTarget.name}"`);
+        const deletedName = deleteTarget.name;
+        const deletedId = deleteTarget.id;
+        setProducts((prev) => prev.filter((p) => p.id !== deletedId));
+        setSelectedIds((prev) => prev.filter((id) => id !== deletedId));
         setDeleteTarget(null);
-        setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
-        await loadData();
+        setActionNotice({
+          tone: "success",
+          text: `Deleted "${deletedName}" permanently.`,
+        });
+        showToast(`Deleted "${deletedName}"`);
+        void loadData(true);
       } else {
-        showToast("Delete failed.", "error");
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || "Delete failed.", "error");
       }
+    } catch {
+      showToast("Network error while deleting product.", "error");
     } finally {
       setDeleting(false);
     }
@@ -648,7 +831,8 @@ export function AdminProductsClient() {
     if (selectedIds.length === 0) return;
     setBulkBusy(true);
     try {
-      const res = await fetch("/api/admin/products", {
+      const count = selectedIds.length;
+      const res = await fetchWithTimeout("/api/admin/products", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -659,13 +843,20 @@ export function AdminProductsClient() {
         }),
       });
       if (res.ok) {
-        showToast(`Bulk action (${action}) applied to ${selectedIds.length} items`);
         setSelectedIds([]);
         setBulkDeleteConfirm(false);
-        await loadData();
+        await loadData(true);
+        setActionNotice({
+          tone: "success",
+          text: `Applied "${action}" to ${count} selected product(s).`,
+        });
+        showToast(`Bulk action (${action}) applied to ${count} items`);
       } else {
-        showToast("Bulk action failed.", "error");
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || "Bulk action failed.", "error");
       }
+    } catch {
+      showToast("Network error during bulk action.", "error");
     } finally {
       setBulkBusy(false);
     }
@@ -710,17 +901,24 @@ export function AdminProductsClient() {
     setSavingOrder(true);
     try {
       const orderedIds = filteredProducts.map((p) => p.id);
-      const res = await fetch("/api/admin/products", {
+      const res = await fetchWithTimeout("/api/admin/products", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "reorder", orderedIds }),
       });
       if (res.ok) {
         setOrderDirty(false);
+        setActionNotice({
+          tone: "success",
+          text: "Catalogue display order saved and updated on the public catalog.",
+        });
         showToast("Catalogue order saved — reflected on site");
       } else {
-        showToast("Could not save order.", "error");
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || "Could not save order.", "error");
       }
+    } catch {
+      showToast("Network error while saving order.", "error");
     } finally {
       setSavingOrder(false);
     }
@@ -778,6 +976,48 @@ export function AdminProductsClient() {
           </button>
         </div>
       </div>
+
+      {actionNotice && (
+        <div
+          role="status"
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm",
+            actionNotice.tone === "success"
+              ? "border-leaf-badge/70 bg-leaf/35 text-cream"
+              : "border-rose bg-rose-dark/60 text-white"
+          )}
+        >
+          <div className="flex items-center gap-2.5">
+            {actionNotice.tone === "success" ? (
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-gold-bright" />
+            ) : (
+              <AlertCircle className="h-5 w-5 shrink-0 text-white" />
+            )}
+            <span className="font-medium">{actionNotice.text}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {actionNotice.slug && (
+              <a
+                href={`/products/${actionNotice.slug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-gold/50 bg-darker/70 px-3.5 py-1 text-xs font-semibold text-gold-bright hover:bg-gold-bright hover:text-ink transition"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                View on site
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setActionNotice(null)}
+              aria-label="Dismiss notice"
+              className="p-1 text-cream/70 hover:text-cream"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Filter & Search Toolbar */}
       <div className="rounded-2xl border border-gold/25 bg-cocoa-light/45 p-4 space-y-3">
@@ -910,9 +1150,9 @@ export function AdminProductsClient() {
                   </select>
                   <button
                     type="button"
-                    disabled={bulkBusy}
+                    disabled={bulkBusy || !bulkCategoryId}
                     onClick={() => void runBulkAction("assign_category")}
-                    className="min-h-[36px] rounded-lg bg-gold text-cocoa-dark px-2.5 py-1 text-xs font-semibold"
+                    className="min-h-[36px] rounded-lg bg-gold text-cocoa-dark px-2.5 py-1 text-xs font-semibold disabled:opacity-50"
                   >
                     Apply
                   </button>
@@ -1189,19 +1429,34 @@ export function AdminProductsClient() {
 
                     <button
                       type="button"
+                      disabled={rowBusyId === product.id}
                       onClick={() => openEditProduct(product)}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-gold/20 border border-gold/40 px-3.5 py-1 text-xs font-semibold text-gold hover:bg-gold hover:text-cocoa-dark transition"
+                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-gold/20 border border-gold/40 px-3.5 py-1 text-xs font-semibold text-gold hover:bg-gold hover:text-cocoa-dark transition disabled:opacity-50"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                       Edit
                     </button>
 
+                    {product.is_published !== false && !product.is_archived && (
+                      <a
+                        href={`/products/${product.slug}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="View live product page"
+                        aria-label={`View ${product.name} on site`}
+                        className="min-h-[38px] min-w-[38px] grid place-items-center rounded-full border border-gold/25 text-cream/80 hover:border-gold hover:text-gold"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                      </a>
+                    )}
+
                     <button
                       type="button"
+                      disabled={rowBusyId === product.id}
                       onClick={() => void handleDuplicate(product)}
                       title="Duplicate product"
                       aria-label={`Duplicate ${product.name}`}
-                      className="min-h-[38px] min-w-[38px] grid place-items-center rounded-full border border-gold/25 text-cream/75 hover:border-gold hover:text-gold"
+                      className="min-h-[38px] min-w-[38px] grid place-items-center rounded-full border border-gold/25 text-cream/75 hover:border-gold hover:text-gold disabled:opacity-50"
                     >
                       <Copy className="h-4 w-4" />
                     </button>
@@ -1209,10 +1464,11 @@ export function AdminProductsClient() {
                     {!product.is_archived && (
                       <button
                         type="button"
+                        disabled={rowBusyId === product.id}
                         onClick={() => void handleArchiveSingle(product)}
                         title="Archive product (keeps order history)"
                         aria-label={`Archive ${product.name}`}
-                        className="min-h-[38px] min-w-[38px] grid place-items-center rounded-full border border-gold/25 text-cream/75 hover:border-gold"
+                        className="min-h-[38px] min-w-[38px] grid place-items-center rounded-full border border-gold/25 text-cream/75 hover:border-gold disabled:opacity-50"
                       >
                         <Archive className="h-4 w-4" />
                       </button>
@@ -1355,7 +1611,8 @@ export function AdminProductsClient() {
             {/* Form Body */}
             <form
               id="admin-product-form"
-              onSubmit={onSaveProduct}
+              noValidate
+              onSubmit={handleSaveSubmit}
               className="flex-1 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-6"
             >
               {/* Basic Info */}
@@ -1437,7 +1694,10 @@ export function AdminProductsClient() {
                   <input
                     type="number"
                     min={1}
-                    {...form.register("price", { valueAsNumber: true })}
+                    {...form.register("price", {
+                      setValueAs: (v) =>
+                        v === "" || v === null || v === undefined ? 0 : Number(v),
+                    })}
                     className="min-h-[44px] w-full rounded-xl border border-gold/30 bg-cocoa-dark/70 px-3.5 text-base text-cream focus:border-gold focus:outline-none"
                   />
                   {form.formState.errors.price && (
@@ -1453,7 +1713,10 @@ export function AdminProductsClient() {
                   </label>
                   <input
                     type="number"
-                    {...form.register("sort_order", { valueAsNumber: true })}
+                    {...form.register("sort_order", {
+                      setValueAs: (v) =>
+                        v === "" || v === null || v === undefined ? 0 : Number(v),
+                    })}
                     className="min-h-[44px] w-full rounded-xl border border-gold/30 bg-cocoa-dark/70 px-3.5 text-base text-cream focus:border-gold focus:outline-none"
                   />
                 </div>
@@ -1504,35 +1767,44 @@ export function AdminProductsClient() {
                 ) : (
                   <div className="space-y-2.5">
                     {variantFields.map((field, idx) => (
-                      <div
-                        key={field.id}
-                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
-                      >
-                        <input
-                          {...form.register(`variants.${idx}.label`)}
-                          placeholder="Label (e.g. 250g Pack)"
-                          className="sm:col-span-5 min-h-[42px] rounded-xl border border-gold/25 bg-cocoa-dark/70 px-3 text-base text-cream"
-                        />
-                        <input
-                          {...form.register(`variants.${idx}.weight`)}
-                          placeholder="Weight (250g)"
-                          className="sm:col-span-3 min-h-[42px] rounded-xl border border-gold/25 bg-cocoa-dark/70 px-3 text-base text-cream"
-                        />
-                        <input
-                          type="number"
-                          min={1}
-                          {...form.register(`variants.${idx}.price`, { valueAsNumber: true })}
-                          placeholder="Price ₹"
-                          className="sm:col-span-3 min-h-[42px] rounded-xl border border-gold/25 bg-cocoa-dark/70 px-3 text-base text-cream"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => removeVariant(idx)}
-                          aria-label="Remove variant"
-                          className="sm:col-span-1 min-h-[42px] grid place-items-center rounded-xl border border-rose/35 text-rose hover:bg-rose/20"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                      <div key={field.id} className="space-y-1">
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                          <input
+                            {...form.register(`variants.${idx}.label`)}
+                            placeholder="Label (e.g. 250g Pack)"
+                            className="sm:col-span-5 min-h-[42px] rounded-xl border border-gold/25 bg-cocoa-dark/70 px-3 text-base text-cream"
+                          />
+                          <input
+                            {...form.register(`variants.${idx}.weight`)}
+                            placeholder="Weight (250g)"
+                            className="sm:col-span-3 min-h-[42px] rounded-xl border border-gold/25 bg-cocoa-dark/70 px-3 text-base text-cream"
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            {...form.register(`variants.${idx}.price`, {
+                              setValueAs: (v) =>
+                                v === "" || v === null || v === undefined ? 0 : Number(v),
+                            })}
+                            placeholder="Price ₹"
+                            className="sm:col-span-3 min-h-[42px] rounded-xl border border-gold/25 bg-cocoa-dark/70 px-3 text-base text-cream"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeVariant(idx)}
+                            aria-label="Remove variant"
+                            className="sm:col-span-1 min-h-[42px] grid place-items-center rounded-xl border border-rose/35 text-rose hover:bg-rose/20"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                        {(form.formState.errors.variants?.[idx]?.label ||
+                          form.formState.errors.variants?.[idx]?.price) && (
+                          <p className="text-xs text-rose">
+                            {form.formState.errors.variants?.[idx]?.label?.message ||
+                              form.formState.errors.variants?.[idx]?.price?.message}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1627,6 +1899,12 @@ export function AdminProductsClient() {
                       type="text"
                       value={customTagInput}
                       onChange={(e) => setCustomTagInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleAddCustomTag();
+                        }
+                      }}
                       placeholder="Add custom tag..."
                       className="min-h-[40px] flex-1 rounded-xl border border-gold/25 bg-cocoa-dark/70 px-3 text-base text-cream"
                     />
@@ -1908,6 +2186,15 @@ export function AdminProductsClient() {
             </form>
 
             {/* Sticky Modal Footer */}
+            {formError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 border-t border-rose/60 bg-rose-dark/90 px-5 py-2.5 text-xs font-medium text-white"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span className="flex-1">{formError}</span>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gold/25 bg-cocoa-dark/90 px-5 py-3.5">
               <button
                 type="button"
@@ -1920,7 +2207,7 @@ export function AdminProductsClient() {
                 type="submit"
                 form="admin-product-form"
                 disabled={form.formState.isSubmitting || uploadingPct !== null}
-                className="bg-gradient-to-r from-gold to-gold-bright text-ink min-h-[44px] inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-sm font-bold shadow-md hover:brightness-110 transition"
+                className="bg-gradient-to-r from-gold to-gold-bright text-ink min-h-[44px] inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-sm font-bold shadow-md hover:brightness-110 disabled:opacity-60 transition"
               >
                 {form.formState.isSubmitting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

@@ -42,12 +42,20 @@ export function AdminShell({
   const router = useRouter();
   const { showToast } = useToast();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   const handleSignOut = async () => {
-    await fetch("/api/admin/logout", { method: "POST" });
-    showToast("Signed out safely");
-    router.push("/admin/login");
-    router.refresh();
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await fetch("/api/admin/logout", { method: "POST" });
+      setDrawerOpen(false);
+      showToast("Signed out safely");
+      router.replace("/admin/login");
+      router.refresh();
+    } finally {
+      setSigningOut(false);
+    }
   };
 
   const isActive = (href: string, exact?: boolean) => {
@@ -124,18 +132,19 @@ export function AdminShell({
         </a>
         <button
           type="button"
+          disabled={signingOut}
           onClick={handleSignOut}
-          className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-rose/45 bg-darker px-3.5 py-2 text-xs font-semibold text-rose hover:bg-rose/15 transition"
+          className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-rose/45 bg-darker px-3.5 py-2 text-xs font-semibold text-rose hover:bg-rose/15 disabled:opacity-60 transition"
         >
           <LogOut className="h-4 w-4" aria-hidden="true" />
-          <span>Sign Out</span>
+          <span>{signingOut ? "Signing Out..." : "Sign Out"}</span>
         </button>
       </div>
     </div>
   );
 
   return (
-    <div className="mx-auto max-w-[1440px] px-3 sm:px-6 pt-24 pb-16">
+    <div className="mx-auto max-w-[1440px] px-3 sm:px-6 pt-6 sm:pt-8 pb-16">
       {/* Mobile Admin Top Bar */}
       <div className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-gold/35 bg-darker/90 p-3 lg:hidden">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -156,9 +165,10 @@ export function AdminShell({
         </div>
         <button
           type="button"
+          disabled={signingOut}
           onClick={handleSignOut}
           aria-label="Sign out"
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-rose/40 text-rose"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-rose/40 text-rose disabled:opacity-60"
         >
           <LogOut className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -167,7 +177,7 @@ export function AdminShell({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:block lg:col-span-3 xl:col-span-2">
-          <div className="stitched-panel sticky top-24 overflow-hidden">
+          <div className="stitched-panel sticky top-6 overflow-hidden">
             {SidebarContent}
           </div>
         </aside>

@@ -15,14 +15,24 @@ const ORDER_STATUSES: OrderStatus[] = [
   "cancelled",
 ];
 
-export function AdminOrdersClient() {
+export function AdminOrdersClient({
+  initialOrders,
+}: {
+  initialOrders?: Order[];
+}) {
   const { showToast } = useToast();
-  const [loading, setLoading] = useState(true);
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [loading, setLoading] = useState(!initialOrders);
+  const [orders, setOrders] = useState<Order[]>(initialOrders ?? []);
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-  const [orderStatusEdit, setOrderStatusEdit] = useState<OrderStatus>("new");
-  const [orderAdminNotes, setOrderAdminNotes] = useState("");
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(
+    initialOrders?.[0] ?? null
+  );
+  const [orderStatusEdit, setOrderStatusEdit] = useState<OrderStatus>(
+    initialOrders?.[0]?.status ?? "new"
+  );
+  const [orderAdminNotes, setOrderAdminNotes] = useState(
+    initialOrders?.[0]?.admin_notes ?? ""
+  );
   const [saving, setSaving] = useState(false);
 
   const loadOrders = useCallback(async () => {
@@ -39,6 +49,7 @@ export function AdminOrdersClient() {
   }, []);
 
   useEffect(() => {
+    if (initialOrders) return;
     let cancelled = false;
     (async () => {
       try {
@@ -54,7 +65,7 @@ export function AdminOrdersClient() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialOrders]);
 
   const saveOrderChanges = async () => {
     if (!selectedOrder) return;
@@ -77,6 +88,8 @@ export function AdminOrdersClient() {
       } else {
         showToast("Could not update order.", "error");
       }
+    } catch {
+      showToast("Network error while updating order.", "error");
     } finally {
       setSaving(false);
     }
