@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node tests/admin-cms.spec.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.16",

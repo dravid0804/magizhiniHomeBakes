@@ -85,6 +85,7 @@ export function ProductCard({
           src={primaryImg}
           alt={product.images?.[0]?.alt || product.name}
           fill
+          priority={index < 2}
           sizes={
             layout === "list"
               ? "(max-width: 640px) 144px, 256px"

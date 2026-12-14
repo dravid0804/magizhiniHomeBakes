@@ -10,12 +10,12 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import type { Category, Product } from "@/types";
+import type { Category, Product, TagFilter } from "@/types";
 import { cn, formatINR } from "@/lib/utils";
 import { ProductCard } from "@/components/products/ProductCard";
 import { WheatSprig } from "@/components/ui/Ornaments";
 
-const ALL_TAGS = [
+const DEFAULT_TAGS = [
   "Eggless",
   "Sugar-free",
   "Vegan",
@@ -24,15 +24,19 @@ const ALL_TAGS = [
   "New",
 ];
 
-type SortOption = "popular" | "price-asc" | "price-desc" | "newest";
+type SortOption = "popular" | "manual" | "price-asc" | "price-desc" | "newest";
 
 export function ProductsCatalog({
   initialProducts,
   categories,
+  tags,
+  hideEmptyCategories = false,
   initialCategory = "all",
 }: {
   initialProducts: Product[];
   categories: Category[];
+  tags?: TagFilter[];
+  hideEmptyCategories?: boolean;
   initialCategory?: string;
 }) {
   const maxCatalogPrice = useMemo(() => {
@@ -89,13 +93,44 @@ export function ProductsCatalog({
   const getStartingPrice = (p: Product) =>
     p.variants?.length ? Math.min(...p.variants.map((v) => v.price)) : p.price;
 
+  const availableTags = useMemo(() => {
+    if (tags && tags.length > 0) {
+      return tags.filter((t) => t.is_visible).map((t) => t.name);
+    }
+    return DEFAULT_TAGS;
+  }, [tags]);
+
+  const productMatchesCategory = (p: Product, catIdentifier: string) => {
+    if (p.category_id === catIdentifier || p.category?.slug === catIdentifier) {
+      return true;
+    }
+    if (p.category_ids?.includes(catIdentifier)) return true;
+    if (
+      p.categories?.some(
+        (c) => c.id === catIdentifier || c.slug === catIdentifier
+      )
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const visibleCategories = useMemo(() => {
+    const base = categories.filter((c) => c.is_visible !== false);
+    if (!hideEmptyCategories) return base;
+    return base.filter((cat) =>
+      initialProducts.some(
+        (p) => productMatchesCategory(p, cat.id) || productMatchesCategory(p, cat.slug)
+      )
+    );
+  }, [categories, hideEmptyCategories, initialProducts]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return initialProducts
       .filter((p) => {
         if (selectedCategory !== "all") {
-          const catSlug = p.category?.slug || "";
-          if (p.category_id !== selectedCategory && catSlug !== selectedCategory) {
+          if (!productMatchesCategory(p, selectedCategory)) {
             return false;
           }
         }
@@ -116,6 +151,12 @@ export function ProductsCatalog({
         if (sortBy === "price-asc") return getStartingPrice(a) - getStartingPrice(b);
         if (sortBy === "price-desc") return getStartingPrice(b) - getStartingPrice(a);
         if (sortBy === "newest") return b.created_at.localeCompare(a.created_at);
+        const orderDiff = (a.sort_order ?? 0) - (b.sort_order ?? 0);
+        if (sortBy === "manual") {
+          if (orderDiff !== 0) return orderDiff;
+        } else if (orderDiff !== 0) {
+          return orderDiff;
+        }
         const featDiff = Number(b.is_featured) - Number(a.is_featured);
         if (featDiff !== 0) return featDiff;
         return b.rating_avg - a.rating_avg;
@@ -155,9 +196,9 @@ export function ProductsCatalog({
             <span>All Wholesome Bakes</span>
             <span className="text-xs opacity-75">{initialProducts.length}</span>
           </button>
-          {categories.map((cat) => {
+          {visibleCategories.map((cat) => {
             const count = initialProducts.filter(
-              (p) => p.category_id === cat.id || p.category?.slug === cat.slug
+              (p) => productMatchesCategory(p, cat.id) || productMatchesCategory(p, cat.slug)
             ).length;
             const active =
               selectedCategory === cat.id || selectedCategory === cat.slug;
@@ -222,7 +263,7 @@ export function ProductsCatalog({
           Dietary & Highlights
         </h3>
         <div className="flex flex-wrap gap-2">
-          {ALL_TAGS.map((tag) => {
+          {availableTags.map((tag) => {
             const active = selectedTags.includes(tag);
             return (
               <button
@@ -318,6 +359,7 @@ export function ProductsCatalog({
               className="min-h-[44px] rounded-full border border-gold/35 bg-darker/90 px-3.5 py-2 text-sm text-cream"
             >
               <option value="popular">Sort: Popularity</option>
+              <option value="manual">Sort: Curated Order</option>
               <option value="price-asc">Price: Low → High</option>
               <option value="price-desc">Price: High → Low</option>
               <option value="newest">Newest Batches</option>

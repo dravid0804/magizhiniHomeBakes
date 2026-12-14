@@ -18,12 +18,14 @@ export async function generateMetadata({
     return { title: "Product Not Found" };
   }
   const ogImg = product.images?.[0]?.url || BRAND.logoPath;
+  const seoTitle = product.seo_title?.trim() || product.name;
+  const seoDesc = product.seo_description?.trim() || product.short_description;
   return {
-    title: product.name,
-    description: product.short_description,
+    title: seoTitle,
+    description: seoDesc,
     openGraph: {
-      title: `${product.name} | ${BRAND.name}`,
-      description: product.short_description,
+      title: `${seoTitle} | ${BRAND.name}`,
+      description: seoDesc,
       images: [{ url: ogImg, alt: product.name }],
     },
   };

@@ -317,7 +317,6 @@ export function Navbar() {
                   {[
                     ...NAV_LINKS,
                     { href: "/order", label: "Order Now" },
-                    { href: "/admin", label: "Owner Admin" },
                   ].map((link, idx) => (
                     <motion.li
                       key={link.href}

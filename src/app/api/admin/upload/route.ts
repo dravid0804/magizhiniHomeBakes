@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/admin-auth";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { cleanupStorageImages } from "@/lib/db";
 
 const ALLOWED_TYPES = new Set([
   "image/jpeg",
@@ -46,7 +47,7 @@ export async function POST(request: Request) {
       const uploadDir = path.join(process.cwd(), "public", "uploads");
       await fs.mkdir(uploadDir, { recursive: true });
       await fs.writeFile(path.join(uploadDir, fileName), buffer);
-      return NextResponse.json({ url: `/uploads/${fileName}` });
+      return NextResponse.json({ url: `/api/uploads/${fileName}` });
     }
 
     const admin = createSupabaseAdminClient();
@@ -69,5 +70,21 @@ export async function POST(request: Request) {
       { error: err instanceof Error ? err.message : "Upload failed." },
       { status: 500 }
     );
+  }
+}
+
+export async function DELETE(request: Request) {
+  const session = await getAdminSession();
+  if (!session.authenticated) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  try {
+    const { url } = (await request.json()) as { url?: string };
+    if (url) {
+      await cleanupStorageImages([url]);
+    }
+    return NextResponse.json({ deleted: true });
+  } catch {
+    return NextResponse.json({ error: "Delete failed." }, { status: 500 });
   }
 }

@@ -1,6 +1,6 @@
 import React from "react";
 import type { Metadata } from "next";
-import { getCategories, getProducts } from "@/lib/db";
+import { getCategories, getProducts, getSiteStats, getTags } from "@/lib/db";
 import { BRAND } from "@/config/brand";
 import { RibbonTitle } from "@/components/ui/Ornaments";
 import { ProductsCatalog } from "@/components/products/ProductsCatalog";
@@ -18,9 +18,11 @@ export default async function ProductsPage({
   searchParams: Promise<{ category?: string }>;
 }) {
   const params = await searchParams;
-  const [products, categories] = await Promise.all([
+  const [products, categories, tags, stats] = await Promise.all([
     getProducts(),
     getCategories(),
+    getTags(),
+    getSiteStats(),
   ]);
 
   return (
@@ -37,6 +39,8 @@ export default async function ProductsPage({
       <ProductsCatalog
         initialProducts={products}
         categories={categories}
+        tags={tags}
+        hideEmptyCategories={stats.hide_empty_categories ?? false}
         initialCategory={params.category || "all"}
       />
     </div>

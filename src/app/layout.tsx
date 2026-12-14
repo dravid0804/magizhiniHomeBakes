@@ -60,6 +60,13 @@ export const metadata: Metadata = {
       "Real healthy snacks baked fresh with sprouted millets, whole grains, and unrefined jaggery. Zero preservatives.",
     images: [{ url: BRAND.logoPath, width: 1200, height: 1200, alt: BRAND.name }],
   },
+  twitter: {
+    card: "summary_large_image",
+    title: `${BRAND.name} — ${BRAND.tagline}`,
+    description:
+      "Real healthy snacks baked fresh with sprouted millets, whole grains, and unrefined jaggery. Zero preservatives.",
+    images: [BRAND.logoPath],
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

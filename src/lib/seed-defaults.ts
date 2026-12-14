@@ -1,11 +1,20 @@
-import type { Category, Order, Product, Review, SiteStats } from "@/types";
+import type { Category, Order, Product, Review, SiteStats, TagFilter } from "@/types";
 
 export const SEED_CATEGORIES: Category[] = [
-  { id: "11111111-1111-4111-8111-111111111101", name: "Cakes", slug: "cakes", sort_order: 1 },
-  { id: "11111111-1111-4111-8111-111111111102", name: "Brownies", slug: "brownies", sort_order: 2 },
-  { id: "11111111-1111-4111-8111-111111111103", name: "Cookies", slug: "cookies", sort_order: 3 },
-  { id: "11111111-1111-4111-8111-111111111104", name: "Millet & Healthy Snacks", slug: "millet-healthy-snacks", sort_order: 4 },
-  { id: "11111111-1111-4111-8111-111111111105", name: "Traditional Sweets & Puddings", slug: "traditional-sweets-puddings", sort_order: 5 },
+  { id: "11111111-1111-4111-8111-111111111101", name: "Cakes", slug: "cakes", sort_order: 1, description: "Sprouted millet & stone-milled celebration cakes", is_visible: true },
+  { id: "11111111-1111-4111-8111-111111111102", name: "Brownies", slug: "brownies", sort_order: 2, description: "Fudgy dark-chocolate date & millet brownies", is_visible: true },
+  { id: "11111111-1111-4111-8111-111111111103", name: "Cookies", slug: "cookies", sort_order: 3, description: "Crisp jaggery & A2 ghee tea-time cookies", is_visible: true },
+  { id: "11111111-1111-4111-8111-111111111104", name: "Millet & Healthy Snacks", slug: "millet-healthy-snacks", sort_order: 4, description: "Nutrient-dense laddoos, granola bars & chikkis", is_visible: true },
+  { id: "11111111-1111-4111-8111-111111111105", name: "Traditional Sweets & Puddings", slug: "traditional-sweets-puddings", sort_order: 5, description: "Palm-jaggery halwas & chilled coconut puddings", is_visible: true },
+];
+
+export const SEED_TAGS: TagFilter[] = [
+  { id: "tag-eggless", name: "Eggless", slug: "eggless", color: "#4F6D3F", is_visible: true, sort_order: 1 },
+  { id: "tag-sugar-free", name: "Sugar-free", slug: "sugar-free", color: "#4F6D3F", is_visible: true, sort_order: 2 },
+  { id: "tag-vegan", name: "Vegan", slug: "vegan", color: "#4F6D3F", is_visible: true, sort_order: 3 },
+  { id: "tag-millet", name: "Millet-based", slug: "millet-based", color: "#C98D3C", is_visible: true, sort_order: 4 },
+  { id: "tag-bestseller", name: "Bestseller", slug: "bestseller", color: "#E3AA52", is_visible: true, sort_order: 5 },
+  { id: "tag-new", name: "New", slug: "new", color: "#D07D67", is_visible: true, sort_order: 6 },
 ];
 
 const nowIso = "2026-12-01T10:00:00.000Z";
@@ -575,6 +584,7 @@ export const SEED_STATS: SiteStats = {
   awards_note:
     "FSSAI Licensed Home Kitchen • Zero Preservative Pledge • 100% Small-Batch Handcrafted",
   contact_note: "Baked fresh to order every day. Personal confirmation call within 2 hours.",
+  hide_empty_categories: false,
 };
 
 export const SEED_ORDERS: Order[] = [];

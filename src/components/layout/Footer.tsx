@@ -52,7 +52,6 @@ export function Footer() {
                 { href: "/reviews", label: "Reviews" },
                 { href: "/order", label: "Order Request" },
                 { href: "/contact", label: "Contact" },
-                { href: "/admin", label: "Owner Admin" },
               ].map((item) => (
                 <li key={item.href}>
                   <Link

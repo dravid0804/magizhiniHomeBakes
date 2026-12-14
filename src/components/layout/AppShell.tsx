@@ -33,13 +33,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Skip to main content
             </a>
             <CustomCursor />
-            <Navbar />
+            <div className="storefront-chrome">
+              <Navbar />
+            </div>
             <main id="main-content" tabIndex={-1} className="relative z-10 flex-1">
               {children}
             </main>
-            <Footer />
-            <CartDrawer />
-            <WhatsAppFab />
+            <div className="storefront-chrome">
+              <Footer />
+              <CartDrawer />
+              <WhatsAppFab />
+            </div>
           </CartProvider>
         </ToastProvider>
       </UIProvider>

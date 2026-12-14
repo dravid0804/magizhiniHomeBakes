@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { DEMO_ADMIN_COOKIE_NAME } from "@/lib/admin-auth";
+import {
+  ADMIN_SESSION_META_COOKIE,
+  DEMO_ADMIN_COOKIE_NAME,
+} from "@/lib/admin-auth";
 import {
   createSupabaseServerClient,
   isSupabaseConfigured,
@@ -12,5 +15,6 @@ export async function POST() {
   }
   const res = NextResponse.json({ authenticated: false });
   res.cookies.delete(DEMO_ADMIN_COOKIE_NAME);
+  res.cookies.delete(ADMIN_SESSION_META_COOKIE);
   return res;
 }

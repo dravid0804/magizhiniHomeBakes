@@ -56,7 +56,6 @@ export const orderCheckoutSchema = z.object({
     message: "Please confirm that the owner will contact you to confirm the order.",
   }),
   items: z.array(orderItemSchema).min(1, "Your basket is empty."),
-  // Honeypot anti-spam field — must remain empty
   website: z.string().max(0).optional(),
 });
 
@@ -85,11 +84,11 @@ export const contactSubmitSchema = z.object({
 
 export const productUpsertSchema = z.object({
   id: z.string().optional(),
-  name: z.string().trim().min(2).max(120),
-  slug: z.string().trim().min(2).max(140),
-  short_description: z.string().trim().min(5).max(200),
-  description: z.string().trim().min(10).max(2500),
-  price: z.number().positive(),
+  name: z.string().trim().min(2, "Name is required").max(120),
+  slug: z.string().trim().min(2, "Slug is required").max(140),
+  short_description: z.string().trim().min(5, "Short description is required").max(220),
+  description: z.string().trim().min(10, "Full description is required").max(3000),
+  price: z.number().positive("Price must be greater than 0"),
   variants: z
     .array(
       z.object({
@@ -99,16 +98,22 @@ export const productUpsertSchema = z.object({
       })
     )
     .default([]),
-  category_id: z.string().min(1),
+  category_id: z.string().min(1, "Select at least one category"),
+  category_ids: z.array(z.string().min(1)).default([]),
   tags: z.array(z.string()).default([]),
-  ingredients: z.string().trim().min(2).max(1000),
-  allergens: z.string().trim().min(2).max(500),
-  shelf_life: z.string().trim().min(2).max(300),
-  serving_size: z.string().trim().min(2).max(200),
-  how_its_made: z.string().trim().max(1000).optional(),
-  customisation_notes: z.string().trim().max(500).optional(),
+  ingredients: z.string().trim().min(2, "Ingredients are required").max(1200),
+  allergens: z.string().trim().min(2, "Allergens info is required").max(600),
+  shelf_life: z.string().trim().min(2, "Shelf life is required").max(350),
+  serving_size: z.string().trim().min(2, "Serving size is required").max(250),
+  how_its_made: z.string().trim().max(1200).optional(),
+  customisation_notes: z.string().trim().max(600).optional(),
   is_featured: z.boolean().default(false),
   is_available: z.boolean().default(true),
+  is_published: z.boolean().default(true),
+  is_archived: z.boolean().default(false),
+  sort_order: z.number().int().default(0),
+  seo_title: z.string().trim().max(160).optional(),
+  seo_description: z.string().trim().max(320).optional(),
   images: z
     .array(
       z.object({
@@ -119,4 +124,24 @@ export const productUpsertSchema = z.object({
       })
     )
     .default([]),
+});
+
+export const categoryUpsertSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().trim().min(2, "Category name is required").max(80),
+  slug: z.string().trim().min(2, "Slug is required").max(90),
+  sort_order: z.number().int().default(0),
+  description: z.string().trim().max(300).default(""),
+  icon: z.string().trim().max(40).default(""),
+  color: z.string().trim().max(30).default(""),
+  is_visible: z.boolean().default(true),
+});
+
+export const tagUpsertSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().trim().min(2, "Tag name is required").max(50),
+  slug: z.string().trim().min(2, "Slug is required").max(60),
+  color: z.string().trim().max(30).default(""),
+  is_visible: z.boolean().default(true),
+  sort_order: z.number().int().default(0),
 });

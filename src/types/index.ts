@@ -3,6 +3,19 @@ export interface Category {
   name: string;
   slug: string;
   sort_order: number;
+  description?: string;
+  icon?: string;
+  color?: string;
+  is_visible?: boolean;
+}
+
+export interface TagFilter {
+  id: string;
+  name: string;
+  slug: string;
+  color?: string;
+  is_visible: boolean;
+  sort_order: number;
 }
 
 export interface ProductVariant {
@@ -29,6 +42,8 @@ export interface Product {
   variants: ProductVariant[];
   category_id: string;
   category?: Category;
+  category_ids?: string[];
+  categories?: Category[];
   tags: string[];
   ingredients: string;
   allergens: string;
@@ -40,6 +55,11 @@ export interface Product {
   review_count?: number;
   is_featured: boolean;
   is_available: boolean;
+  is_published?: boolean;
+  is_archived?: boolean;
+  sort_order?: number;
+  seo_title?: string;
+  seo_description?: string;
   is_placeholder_image?: boolean;
   created_at: string;
   images: ProductImage[];
@@ -117,4 +137,5 @@ export interface SiteStats {
   years_baking: number;
   awards_note?: string;
   contact_note?: string;
+  hide_empty_categories?: boolean;
 }

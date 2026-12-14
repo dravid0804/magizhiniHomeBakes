@@ -268,3 +268,15 @@ body {
     border-color: CanvasText;
   }
 }
+
+.storefront-chrome {
+  display: contents;
+}
+
+body:has([data-studio-workspace]) .storefront-chrome {
+  display: none !important;
+}
+
+body:has([data-studio-workspace]) #main-content {
+  z-index: auto;
+}

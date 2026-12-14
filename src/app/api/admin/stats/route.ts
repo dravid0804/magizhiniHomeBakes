@@ -27,9 +27,11 @@ export async function PATCH(request: Request) {
       years_baking: Number(body.years_baking) || 0,
       awards_note: body.awards_note || "",
       contact_note: body.contact_note || "",
+      hide_empty_categories: Boolean(body.hide_empty_categories),
     });
     revalidatePath("/");
     revalidatePath("/about");
+    revalidatePath("/products");
     revalidatePath("/contact");
     return NextResponse.json({ stats: updated });
   } catch (err) {
