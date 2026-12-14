@@ -1,26 +1,270 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Extracted directly from /public/brand/logo.png pixels & darkened for WCAG AA+ surfaces */
+  --bg-base: #3A2110;
+  --bg-darker: #241308;
+  --bg-surface: #4E2F1A;
+  --bg-surface-hover: #5E3921;
+  --bg-glass: rgba(62, 36, 18, 0.84);
+  --bg-glass-strong: rgba(36, 19, 8, 0.92);
+
+  --text-primary: #F8F0D9;
+  --text-muted: #E2CFA8;
+  --text-ink: #211103;
+  --text-ink-muted: #5A381D;
+
+  --accent-gold: #C98D3C;
+  --accent-gold-bright: #E3AA52;
+  --accent-rose: #D07D67;
+  --accent-rose-deep: #B5624D;
+  --accent-green: #374F2C;
+  --accent-green-badge: #4F6D3F;
+
+  --border-gold: rgba(227, 170, 82, 0.34);
+  --border-cream-stitch: rgba(248, 240, 217, 0.48);
+  --shadow-warm: 0 20px 50px -15px rgba(14, 7, 2, 0.65);
+  --shadow-glow: 0 0 28px rgba(227, 170, 82, 0.22);
+
+  /* Z-index stack tokens: navbar < sticky bars < WhatsApp < drawers < modals < toasts */
+  --z-base: 10;
+  --z-navbar: 40;
+  --z-sticky-bar: 42;
+  --z-fab: 44;
+  --z-drawer: 50;
+  --z-modal: 60;
+  --z-toast: 70;
+
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-cocoa: var(--bg-base);
+  --color-darker: var(--bg-darker);
+  --color-surface: var(--bg-surface);
+  --color-surface-hover: var(--bg-surface-hover);
+  --color-cream: var(--text-primary);
+  --color-oat: var(--text-muted);
+  --color-ink: var(--text-ink);
+  --color-gold: var(--accent-gold);
+  --color-gold-bright: var(--accent-gold-bright);
+  --color-rose: var(--accent-rose);
+  --color-leaf: var(--accent-green);
+  --color-leaf-badge: var(--accent-green-badge);
+
+  --font-serif: var(--font-cormorant), Georgia, serif;
+  --font-script: var(--font-lobster), cursive;
+  --font-sans: var(--font-dm-sans), system-ui, -apple-system, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 88px;
+  scrollbar-color: var(--accent-gold) var(--bg-darker);
+  scrollbar-width: thin;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg-base);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(139, 85, 25, 0.24), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 85% 30%, rgba(208, 125, 103, 0.08), transparent 65%),
+    radial-gradient(ellipse 70% 50% at 15% 75%, rgba(79, 109, 63, 0.10), transparent 70%);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.6;
+  overflow-x: clip;
+}
+
+/* Prevent iOS Safari input zoom by ensuring >= 16px on small screens */
+@media (max-width: 1023px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Subtle artisanal paper / flour-dust grain overlay */
+.bakery-grain::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Dotted stitched cream inner border inspired by the logo's outer ring */
+.stitched-panel {
+  position: relative;
+  background: var(--bg-glass);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border-gold);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-warm);
+}
+
+@media (min-width: 768px) {
+  .stitched-panel {
+    border-radius: 1.25rem;
+  }
+}
+
+.stitched-panel::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1.5px dashed var(--border-cream-stitch);
+  border-radius: calc(1rem - 4px);
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+@media (min-width: 768px) {
+  .stitched-panel::after {
+    inset: 7px;
+    border-radius: calc(1.25rem - 5px);
+  }
+}
+
+.glass-surface {
+  background: var(--bg-glass);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border-gold);
+  box-shadow: var(--shadow-warm);
+}
+
+.glass-bar {
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+/* Safe wrapping for long strings/emails/URLs */
+.wrap-anywhere {
+  overflow-wrap: anywhere;
+}
+
+/* Touch feedback & hover scoping */
+@media (hover: none) {
+  .touch-press:active {
+    transform: scale(0.97);
+    box-shadow: 0 0 20px rgba(227, 170, 82, 0.28);
+  }
+}
+
+/* Accessible Focus Rings */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--accent-gold-bright);
+  outline-offset: 3px;
+}
+
+/* Visually Hidden Utility */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Marquee Keyframes */
+@keyframes marquee-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: marquee-scroll 40s linear infinite;
+}
+
+@media (min-width: 1024px) {
+  .animate-marquee {
+    animation-duration: 34s;
+  }
+}
+
+.animate-marquee:hover,
+.animate-marquee:active {
+  animation-play-state: paused;
+}
+
+@keyframes bakery-float {
+  0%, 100% {
+    transform: translate3d(0, -4px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, 5px, 0) rotate(1.5deg);
+  }
+}
+
+@keyframes bakery-particle {
+  0%, 100% {
+    opacity: 0.18;
+    transform: translate3d(0, -10px, 0) rotate(0deg);
+  }
+  50% {
+    opacity: 0.52;
+    transform: translate3d(6px, 12px, 0) rotate(12deg);
+  }
+}
+
+.animate-bakery-float {
+  animation: bakery-float 8s ease-in-out infinite;
+}
+
+.animate-bakery-particle {
+  animation: bakery-particle 7.5s ease-in-out infinite;
+}
+
+/* Custom scrollbar for webkit */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-darker);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--accent-gold);
+  border-radius: 999px;
+  border: 2px solid var(--bg-darker);
+}
+
+/* Reduced motion safety */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-marquee,
+  .animate-bakery-float,
+  .animate-bakery-particle {
+    animation: none;
+  }
+}
+
+/* Windows Forced Colors fallback */
+@media (forced-colors: active) {
+  .stitched-panel,
+  .glass-surface {
+    border: 1px solid CanvasText;
+  }
+  .stitched-panel::after {
+    border-color: CanvasText;
+  }
 }
